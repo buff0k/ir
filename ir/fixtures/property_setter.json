@@ -177,22 +177,6 @@
  },
  {
   "default_value": null,
-  "doc_type": "Salary Component",
-  "docstatus": 0,
-  "doctype": "Property Setter",
-  "doctype_or_field": "DocField",
-  "field_name": "type",
-  "is_system_generated": 1,
-  "modified": "2026-10-30 11:44:16.664284",
-  "module": null,
-  "name": "Salary Component-type-options",
-  "property": "options",
-  "property_type": "Text",
-  "row_name": null,
-  "value": "Earning\nDeduction\nCompany Contribution"
- },
- {
-  "default_value": null,
   "doc_type": "Salary Slip",
   "docstatus": 0,
   "doctype": "Property Setter",

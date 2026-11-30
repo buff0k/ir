@@ -209,7 +209,7 @@ class ZAPayrollEntry(PayrollEntry):
         self.check_permission("write")
 
         SalarySlip = frappe.qb.DocType("Salary Slip")
-        Comp = frappe.qb.DocType("Company Contribution")
+        Detail = frappe.qb.DocType("Salary Detail")
 
         slips = (
             frappe.qb.from_(SalarySlip)
@@ -227,9 +227,13 @@ class ZAPayrollEntry(PayrollEntry):
 
         totals_by_account = {}
         rows = (
-            frappe.qb.from_(Comp)
-            .select(Comp.parent, Comp.salary_component, Comp.amount)
-            .where(Comp.parent.isin(slips))
+            frappe.qb.from_(Detail)
+            .select(Detail.parent, Detail.salary_component, Detail.amount)
+            .where(
+                (Detail.parenttype == "Salary Slip")
+                & (Detail.parentfield == "employer_contributions")
+                & (Detail.parent.isin(slips))
+            )
         ).run(as_dict=True)
 
         for r in rows:

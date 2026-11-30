@@ -620,7 +620,7 @@ class IRP5Certificate(Document):
 				deduction_map[code_doc.code]["description"] = code_doc.description
 				deduction_map[code_doc.code]["amount"] += flt(deduction.amount)
 
-			for contribution in getattr(salary_slip_doc, "company_contribution", []) or []:
+			for contribution in salary_slip_doc.get("employer_contributions") or []:
 				component_name = getattr(contribution, "salary_component", None)
 				if not component_name:
 					continue

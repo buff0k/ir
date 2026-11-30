@@ -60,7 +60,7 @@ class ZASalarySlip(SalarySlip):
     - Employment Tax Incentive (ETI)
     - UIF, SDL, and COIDA contributions
     - Annual bonus handling
-    - Company contributions
+    - Employer contributions (via HRMS's own apply_regional_employer_contributions hook)
     """
 
     def validate(self):
@@ -532,10 +532,14 @@ class ZASalarySlip(SalarySlip):
         return 0
 
     def calculate_net_pay(self, skip_tax_breakup_computation: bool = False):
+        # super().calculate_net_pay() already calls calculate_component_amounts
+        # ("employer_contributions") and apply_regional_employer_contributions()
+        # internally (HRMS's own hook point for exactly this kind of regional
+        # override) - see that override below instead of a separate method
+        # called from here.
         super().calculate_net_pay(skip_tax_breakup_computation)
         self.apply_statutory_deduction_amounts()
         self.apply_eti()
-        self.calculate_company_contributions()
 
     def apply_eti(self):
         remuneration = self.get_statutory_earning_basis("za_uif_applicable")
@@ -572,46 +576,60 @@ class ZASalarySlip(SalarySlip):
             eligibility["reason"] = "No ETI is available at the employee's monthly remuneration"
         log_eti_calculation(self.employee, self, eti_amount, eligibility)
 
-    def calculate_company_contributions(self):
-        """UIF employer, SDL, COIDA."""
-        if not self.salary_structure:
-            return
-
-        salary_structure = frappe.get_doc("Salary Structure", self.salary_structure)
-        self.company_contribution = []
-
+    def apply_regional_employer_contributions(self):
+        """HRMS's own hook point for region-specific employer contributions,
+        called after calculate_component_amounts("employer_contributions")
+        has already built self.employer_contributions from the Salary
+        Structure's own rows (same formula/condition engine earnings/
+        deductions use - see hrms's calculate_net_pay). SA only adds two
+        things on top of that: any Additional Salary flagged as a company
+        contribution, and the real statutory UIF/SDL amounts (neither of
+        which the generic engine can derive on its own - SDL has no
+        built-in concept at all, and UIF/SDL must reflect this period's
+        actual earnings basis, not a flat Salary Structure formula)."""
         additional_contributions = get_additional_salaries(
             self.employee, self.start_date, self.end_date, "company_contributions"
         )
 
-        contribution_dict = {}
-        data = self.get_data_for_eval()
-
-        if isinstance(data, tuple):
-            data = data[0]
-
-        for component in salary_structure.company_contribution:
-            component.name = None
-            component.amount = self.eval_condition_and_formula(component, data)
-
-            if component.amount <= 0:
-                continue
-
-            self.append("company_contribution", component)
-            contribution_dict[component.salary_component] = len(self.company_contribution) - 1
+        contribution_dict = {
+            row.salary_component: idx for idx, row in enumerate(self.get("employer_contributions") or [])
+        }
 
         for contrib in additional_contributions:
             if contrib.component in contribution_dict:
                 idx = contribution_dict[contrib.component]
-                self.company_contribution[idx].amount += flt(contrib.amount)
+                self.employer_contributions[idx].amount += flt(contrib.amount)
             else:
                 self.append(
-                    "company_contribution",
+                    "employer_contributions",
                     {"salary_component": contrib.component, "amount": flt(contrib.amount)},
                 )
+                contribution_dict[contrib.component] = len(self.employer_contributions) - 1
 
-        self.apply_statutory_company_contribution_amounts()
-        self.total_company_contribution = sum(flt(row.amount) for row in self.get("company_contribution", []))
+        self.apply_statutory_employer_contribution_amounts()
+
+    def apply_statutory_employer_contribution_amounts(self):
+        """Overrides whichever existing employer_contributions rows are the
+        UIF/SDL components (by SARS code) with their real statutory amount -
+        same convention as apply_statutory_deduction_amounts() for the
+        employee-side UIF deduction. Only overrides a row that's already
+        there (added via the Salary Structure's own employer_contributions
+        table) - it doesn't add UIF/SDL itself; that's still the Salary
+        Structure's job, the same way every other component works."""
+        uif_basis = self.get_statutory_earning_basis("za_uif_applicable")
+        sdl_basis = self.get_statutory_earning_basis("za_sdl_applicable")
+        _employee_uif, employer_uif = calculate_uif_contribution(uif_basis, self.end_date)
+        sdl = sdl_basis * get_sdl_rate(self.end_date)
+
+        for row in self.get("employer_contributions") or []:
+            if self.is_component_in_codes(row.salary_component, UIF_CODES):
+                row.amount = flt(employer_uif, 2)
+                row.default_amount = row.amount
+                row.depends_on_payment_days = 0
+            elif self.is_component_in_codes(row.salary_component, SDL_CODES):
+                row.amount = flt(sdl, 2)
+                row.default_amount = row.amount
+                row.depends_on_payment_days = 0
 
     def apply_statutory_deduction_amounts(self):
         uif_basis = self.get_statutory_earning_basis("za_uif_applicable")
@@ -627,22 +645,6 @@ class ZASalarySlip(SalarySlip):
 
         if changed:
             self.recalculate_totals_after_statutory_adjustment()
-
-    def apply_statutory_company_contribution_amounts(self):
-        uif_basis = self.get_statutory_earning_basis("za_uif_applicable")
-        sdl_basis = self.get_statutory_earning_basis("za_sdl_applicable")
-        _employee_uif, employer_uif = calculate_uif_contribution(uif_basis, self.end_date)
-        sdl = sdl_basis * get_sdl_rate(self.end_date)
-
-        for row in self.get("company_contribution") or []:
-            if self.is_component_in_codes(row.salary_component, UIF_CODES):
-                row.amount = flt(employer_uif, 2)
-                row.default_amount = row.amount
-                row.depends_on_payment_days = 0
-            elif self.is_component_in_codes(row.salary_component, SDL_CODES):
-                row.amount = flt(sdl, 2)
-                row.default_amount = row.amount
-                row.depends_on_payment_days = 0
 
     def get_statutory_earning_basis(self, applicability_field):
         total = 0

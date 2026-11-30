@@ -69,19 +69,21 @@ def get_data(filters):
 						OR sc.za_sars_payroll_code = '4141')
 			) + (
 				SELECT IFNULL(SUM(cc.amount), 0)
-				FROM `tabCompany Contribution` cc
+				FROM `tabSalary Detail` cc
 				LEFT JOIN `tabSalary Component` sc ON sc.name = cc.salary_component
 				WHERE cc.parent = ss.name
 					AND cc.parenttype = 'Salary Slip'
+					AND cc.parentfield = 'employer_contributions'
 					AND (cc.salary_component = 'UIF - Employer'
 						OR sc.za_sars_payroll_code = '4141')
 			)) as total_uif,
 			SUM((
 				SELECT IFNULL(SUM(cc.amount), 0)
-				FROM `tabCompany Contribution` cc
+				FROM `tabSalary Detail` cc
 				LEFT JOIN `tabSalary Component` sc ON sc.name = cc.salary_component
 				WHERE cc.parent = ss.name
 					AND cc.parenttype = 'Salary Slip'
+					AND cc.parentfield = 'employer_contributions'
 					AND (cc.salary_component IN ('SDL', 'SDL - Employer', 'Skills Development Levy')
 						OR sc.za_sars_payroll_code = '4142')
 			)) as total_sdl
