@@ -215,7 +215,7 @@ class EMP201Submission(Document):
 			if slip_eti_amount:
 				eti_generated += slip_eti_amount
 
-			for table_name in ("deductions", "company_contribution", "earnings"):
+			for table_name in ("deductions", "employer_contributions", "earnings"):
 				for comp in ss.get(table_name) or []:
 					component_name = comp.get("salary_component")
 					amount = flt(comp.amount)

@@ -98,16 +98,16 @@ def get_data(filters):
 			src.salary_component,
 			sc.za_sars_payroll_code,
 			SUM(CASE WHEN src.source_table = 'deductions' THEN src.amount ELSE 0 END) AS employee_deduction,
-			SUM(CASE WHEN src.source_table = 'company_contribution' THEN src.amount ELSE 0 END) AS employer_contribution,
+			SUM(CASE WHEN src.source_table = 'employer_contributions' THEN src.amount ELSE 0 END) AS employer_contribution,
 			MAX(IFNULL(ss.za_retirement_fund_taxable_excess, 0)) AS retirement_taxable_excess
 		FROM (
 			SELECT parent, salary_component, amount, 'deductions' AS source_table
 			FROM `tabSalary Detail`
 			WHERE parenttype = 'Salary Slip' AND parentfield = 'deductions'
 			UNION ALL
-			SELECT parent, salary_component, amount, 'company_contribution' AS source_table
-			FROM `tabCompany Contribution`
-			WHERE parenttype = 'Salary Slip'
+			SELECT parent, salary_component, amount, 'employer_contributions' AS source_table
+			FROM `tabSalary Detail`
+			WHERE parenttype = 'Salary Slip' AND parentfield = 'employer_contributions'
 		) src
 			INNER JOIN `tabSalary Slip` ss ON ss.name = src.parent
 			INNER JOIN `tabEmployee` e ON e.name = ss.employee

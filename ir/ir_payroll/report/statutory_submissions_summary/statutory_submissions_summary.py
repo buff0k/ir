@@ -56,13 +56,14 @@ def get_data(filters):
 					WHEN cc.salary_component IN ('SDL', 'SDL - Employer', 'Skills Development Levy') OR sc.za_sars_payroll_code = '4142' THEN 'SDL Contribution'
 				END AS component,
 				cc.amount AS amount
-			FROM `tabCompany Contribution` cc
+			FROM `tabSalary Detail` cc
 			INNER JOIN `tabSalary Slip` ss ON ss.name = cc.parent
 			LEFT JOIN `tabSalary Component` sc ON sc.name = cc.salary_component
 			WHERE ss.company = %(company)s
 				AND ss.end_date BETWEEN %(from_date)s AND %(to_date)s
 				AND ss.docstatus = 1
 				AND cc.parenttype = 'Salary Slip'
+				AND cc.parentfield = 'employer_contributions'
 
 			UNION ALL
 

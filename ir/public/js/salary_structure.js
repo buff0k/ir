@@ -1,16 +1,5 @@
 frappe.ui.form.on('Salary Structure', {
 	onload: function(frm) {
-		// Filter Company Contribution salary components
-		if (frm.fields_dict['company_contribution']) {
-			frm.fields_dict['company_contribution'].grid.get_field('salary_component').get_query = function(doc) {
-				return {
-					filters: {
-						"type": "Company Contribution"
-					}
-				};
-			};
-		}
-
 		hide_flexible_benefits_fields(frm);
 	},
 	refresh: function(frm) {

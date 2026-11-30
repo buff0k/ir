@@ -47,7 +47,7 @@ class TestEMP201Submission(UnitTestCase):
 					frappe._dict(salary_component="PAYE", amount=1_500),
 					frappe._dict(salary_component="UIF Employee", amount=177.12),
 				],
-				"company_contribution": [
+				"employer_contributions": [
 					frappe._dict(salary_component="SDL Contribution", amount=250),
 				],
 				"earnings": [],
