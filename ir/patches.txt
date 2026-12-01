@@ -57,3 +57,4 @@ ir.patches.backfill_contract_of_employment_colgroup_alignment
 ir.patches.reconcile_company_contribution_into_employer_contributions
 ir.patches.retire_company_contribution_doctype
 ir.patches.fix_managerial_instructions_submit_permission
+ir.patches.enable_leave_balances_in_salary_slip
