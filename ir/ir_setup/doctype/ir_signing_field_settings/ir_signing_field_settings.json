@@ -1,0 +1,66 @@
+{
+ "actions": [],
+ "creation": "2026-12-03 09:00:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "signing_fields_help",
+  "signing_fields"
+ ],
+ "fields": [
+  {
+   "fieldname": "signing_fields_help",
+   "fieldtype": "HTML",
+   "options": "<p>Defines the blank sign-off columns shown on the Status Change Form and Termination Form Print Formats - which forms have which named slots, in what order, and (for forms with more than one block) which sub-heading each slot sits under. This only controls the printed layout (column labels, grouping, and the number of blank Date/Name/Signature cells)</p>"
+  },
+  {
+   "description": "One row per blank signature column. Rows with the same Source Doctype and consecutive Group Heading values are rendered together as one table, in the order they appear here.",
+   "fieldname": "signing_fields",
+   "fieldtype": "Table",
+   "label": "Signing Fields",
+   "options": "IR Signing Field"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-03 13:40:22.704096",
+ "modified_by": "Administrator",
+ "module": "IR Setup",
+ "name": "IR Signing Field Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "HR Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "IR Officer",
+   "share": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

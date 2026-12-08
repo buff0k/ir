@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\": \"PO8X5ucXs1\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h4\\\"\\u003eSetup\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"r05iE0vQnT\", \"type\": \"card\", \"data\": {\"card_name\": \"Disciplinary Code\", \"col\": 4}}, {\"id\": \"Am4X2Lc3sa\", \"type\": \"card\", \"data\": {\"card_name\": \"External Dispute Resolution\", \"col\": 4}}, {\"id\": \"gHXTKTYoRu\", \"type\": \"card\", \"data\": {\"card_name\": \"General\", \"col\": 4}}, {\"id\": \"vcT_JKBPhf\", \"type\": \"card\", \"data\": {\"card_name\": \"Contract of Employment\", \"col\": 4}}, {\"id\": \"Z5DfkyDX8P\", \"type\": \"card\", \"data\": {\"card_name\": \"KPIs\", \"col\": 4}}, {\"id\": \"SfeHMIz1Ru\", \"type\": \"card\", \"data\": {\"card_name\": \"Termination\", \"col\": 4}}, {\"id\": \"bsfav3h06v\", \"type\": \"card\", \"data\": {\"card_name\": \"Training\", \"col\": 4}}, {\"id\": \"jrU051f2it\", \"type\": \"card\", \"data\": {\"card_name\": \"Payroll\", \"col\": 4}}]",
+ "content": "[{\"id\": \"PO8X5ucXs1\", \"type\": \"header\", \"data\": {\"text\": \"\\u003cspan class=\\\"h4\\\"\\u003eSetup\\u003c/span\\u003e\", \"col\": 12}}, {\"id\": \"r05iE0vQnT\", \"type\": \"card\", \"data\": {\"card_name\": \"Disciplinary Code\", \"col\": 4}}, {\"id\": \"Am4X2Lc3sa\", \"type\": \"card\", \"data\": {\"card_name\": \"External Dispute Resolution\", \"col\": 4}}, {\"id\": \"gHXTKTYoRu\", \"type\": \"card\", \"data\": {\"card_name\": \"General\", \"col\": 4}}, {\"id\": \"vcT_JKBPhf\", \"type\": \"card\", \"data\": {\"card_name\": \"Contract of Employment\", \"col\": 4}}, {\"id\": \"Z5DfkyDX8P\", \"type\": \"card\", \"data\": {\"card_name\": \"KPIs\", \"col\": 4}}, {\"id\": \"SfeHMIz1Ru\", \"type\": \"card\", \"data\": {\"card_name\": \"Termination\", \"col\": 4}}, {\"id\": \"bsfav3h06v\", \"type\": \"card\", \"data\": {\"card_name\": \"Training\", \"col\": 4}}, {\"id\": \"jrU051f2it\", \"type\": \"card\", \"data\": {\"card_name\": \"Payroll\", \"col\": 4}}, {\"id\": \"NU0Um8phJp\", \"type\": \"card\", \"data\": {\"card_name\": \"Frappe Masters\", \"col\": 4}}]",
  "creation": "2026-01-27 13:55:32.314678",
  "custom_blocks": [],
  "docstatus": 0,
@@ -241,8 +241,96 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Payroll",
+   "link_count": 3,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "IR Payroll Cost Settings",
+   "link_count": 0,
+   "link_to": "IR Payroll Cost Settings",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Bargaining Unit",
+   "link_count": 0,
+   "link_to": "Bargaining Unit",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "IR Payroll Period",
+   "link_count": 0,
+   "link_to": "IR Payroll Period",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "IR Salary Structure",
+   "link_count": 0,
+   "link_to": "IR Salary Structure",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Frappe Masters",
+   "link_count": 3,
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Designation",
+   "link_count": 0,
+   "link_to": "Designation",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Branch",
+   "link_count": 0,
+   "link_to": "Branch",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Employee",
+   "link_count": 0,
+   "link_to": "Employee",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "General",
-   "link_count": 11,
+   "link_count": 6,
    "link_type": "DocType",
    "onboard": 0,
    "type": "Card Break"
@@ -290,36 +378,6 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Branch",
-   "link_count": 0,
-   "link_to": "Branch",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Designation",
-   "link_count": 0,
-   "link_to": "Designation",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Employee",
-   "link_count": 0,
-   "link_to": "Employee",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
    "label": "Site Budget Map",
    "link_count": 0,
    "link_to": "Site Budget Map",
@@ -330,84 +388,15 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Site Organogram",
+   "label": "IR Signing Field Settings",
    "link_count": 0,
-   "link_to": "Site Organogram",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Site Plan",
-   "link_count": 0,
-   "link_to": "Site Plan",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Shift Design",
-   "link_count": 0,
-   "link_to": "Shift Design",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Payroll",
-   "link_count": 3,
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Card Break"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "IR Payroll Cost Settings",
-   "link_count": 0,
-   "link_to": "IR Payroll Cost Settings",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "Bargaining Unit",
-   "link_count": 0,
-   "link_to": "Bargaining Unit",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "IR Payroll Period",
-   "link_count": 0,
-   "link_to": "IR Payroll Period",
-   "link_type": "DocType",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "hidden": 0,
-   "is_query_report": 0,
-   "label": "IR Salary Structure",
-   "link_count": 0,
-   "link_to": "IR Salary Structure",
+   "link_to": "IR Signing Field Settings",
    "link_type": "DocType",
    "onboard": 0,
    "type": "Link"
   }
  ],
- "modified": "2026-11-09 20:47:54.524676",
+ "modified": "2026-12-03 13:39:24.190940",
  "modified_by": "Administrator",
  "module": "IR Setup",
  "name": "IR Setup",
