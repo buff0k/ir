@@ -2,11 +2,17 @@
 # For license information, please see license.txt
 
 """Seeds IR Signing Field Settings with the sign-off columns each of Status
-Change Form, Termination Form, Contract of Employment and Leave Application
-originally hardcoded into their signature grids, before those grids became
-data-driven. Only runs if the singleton has no rows at all, so it never
-overwrites anything an admin has since added/reordered/removed through the
-UI - that is the entire point of making these columns admin-editable.
+Change Form, Termination Form, Contract of Employment, Leave Application and
+Request to Recruit originally hardcoded into their signature grids, before
+those grids became data-driven. Only runs if the singleton has no rows at
+all, so it never overwrites anything an admin has since added/reordered/
+removed through the UI - that is the entire point of making these columns
+admin-editable.
+
+The Job Requisition rows below only drive the "Request to Recruit" Print
+Format's Approvals grid - Job Requisition also has a second standard Print
+Format, "Job Advertisement", which keeps its own separate, un-migrated
+layout and reads nothing from this settings table.
 
 Previously seeded via a fixture (ir/fixtures/ir_signing_field_settings.json)
 instead - Frappe reimports every file under an app's fixtures/ folder
@@ -54,6 +60,10 @@ DEFAULT_SIGNING_FIELDS = [
 	("Leave Application", "", "Employee", "employee_name"),
 	("Leave Application", "", "Supervisor / Manager", ""),
 	("Leave Application", "", "Payroll", ""),
+	("Job Requisition", "", "Site/Plant Manager", ""),
+	("Job Requisition", "", "Area HR", ""),
+	("Job Requisition", "", "HR HOD", ""),
+	("Job Requisition", "", "Relevant HOD", ""),
 ]
 
 
