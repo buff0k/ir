@@ -68,7 +68,12 @@ DEFAULT_SIGNING_FIELDS = [
 
 
 def execute():
-	if not frappe.db.table_exists("IR Signing Field Settings") or not frappe.db.table_exists("IR Signing Field"):
+	# IR Signing Field Settings is a Single - Frappe never creates a
+	# tabIR Signing Field Settings table for a Single doctype (its values
+	# live in the shared tabSingles table instead), so that table can never
+	# be checked for existence here. Its child table is the real readiness
+	# signal: once it exists, both doctypes are synced.
+	if not frappe.db.table_exists("IR Signing Field"):
 		return
 
 	if frappe.db.exists("IR Signing Field", {"parent": "IR Signing Field Settings"}):
