@@ -1,0 +1,59 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-03 09:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "source_doctype",
+  "group_heading",
+  "column_label",
+  "source_fieldname"
+ ],
+ "fields": [
+  {
+   "fieldname": "source_doctype",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Source Doctype",
+   "options": "DocType",
+   "reqd": 1
+  },
+  {
+   "description": "Groups consecutive rows under one sub-heading on the printed form (e.g. \"Site Control\", \"Asset Control\"). Leave blank for a form with a single, ungrouped signature grid.",
+   "fieldname": "group_heading",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Group Heading"
+  },
+  {
+   "fieldname": "column_label",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Column Label",
+   "reqd": 1
+  },
+  {
+   "description": "Optional: fieldname on Source Doctype whose value should auto-fill this column's printed Name line (e.g. \"employee_name\"). Leave blank for a blank handwritten line. Must be a real fieldname on Source Doctype or the settings won't save.",
+   "fieldname": "source_fieldname",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Auto-fill Name From Field"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-08 11:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "IR Setup",
+ "name": "IR Signing Field",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

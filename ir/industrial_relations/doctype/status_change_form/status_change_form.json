@@ -51,6 +51,7 @@
    "fieldname": "requested_by",
    "fieldtype": "Link",
    "label": "Employee Requesting Status Change",
+   "link_filters": "[[\"Employee\",\"status\",\"=\",\"Active\"]]",
    "options": "Employee",
    "reqd": 1
   },
@@ -158,8 +159,9 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-08 09:00:00.000000",
+ "modified": "2026-12-04 18:53:05.162699",
  "modified_by": "Administrator",
  "module": "Industrial Relations",
  "name": "Status Change Form",
