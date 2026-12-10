@@ -9,7 +9,8 @@
   "employee",
   "employee_name",
   "designation",
-  "branch"
+  "branch",
+  "resourcing"
  ],
  "fields": [
   {
@@ -46,13 +47,23 @@
    "label": "Employee's Own Branch",
    "options": "Branch",
    "read_only": 1
+  },
+  {
+   "default": "Company",
+   "description": "Is this specific Employee a Company employee or Supplier/labour-broker-provided? A property of the pool entry itself, independent of any Site Organogram Mapping slot they may be assigned to.",
+   "fieldname": "resourcing",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Resourcing",
+   "options": "Company\nSupplier"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-08-27 12:00:00.000000",
+ "modified": "2026-12-10 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Industrial Relations",
  "name": "Site Organogram Employees",

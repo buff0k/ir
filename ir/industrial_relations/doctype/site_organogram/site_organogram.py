@@ -321,6 +321,9 @@ def normalize_mappings(doc):
         else:
             row.missing_employee = _safe_int(getattr(row, "missing_employee", 0), 0)
 
+        if _clean(getattr(row, "resourcing", None)) not in ("Company", "Supplier"):
+            row.resourcing = "Company"
+
         # Acting only makes sense against an actual, present Employee.
         row.acting = _safe_int(getattr(row, "acting", 0), 0) if _clean(getattr(row, "employee", None)) else 0
 
@@ -431,6 +434,7 @@ def sync_employees(branch, current_employees=None, auto_employees=None):
                     # added one (see get_employee_details()), rather than
                     # the Designer needing to special-case which rows have it.
                     "branch": branch,
+                    "resourcing": "Company",
                 }
             )
 
@@ -496,6 +500,7 @@ def sync_assets(location, asset_categories=None, current_assets=None, auto_asset
                     "asset": asset_id,
                     "item_name": row.item_name or "",
                     "asset_category": row.asset_category or "",
+                    "resourcing": "Company",
                 }
             )
 
@@ -744,6 +749,7 @@ def get_site_plan_template(site_plan_name):
                     "spare_swing": slot.spare_swing,
                     "missing_asset": 0,
                     "missing_employee": 0,
+                    "resourcing": slot.resourcing if slot.resourcing in ("Company", "Supplier") else "Company",
                     # The Slot's own row_key, untouched by anything that later
                     # happens on the Organogram (unlike this dict's own
                     # "row_key" above, which gets rewritten to ASSET::<id>
@@ -1753,18 +1759,18 @@ def _designer_payload(doc):
         ),
         "employees": _designer_child_rows(
             getattr(doc, "employees", None),
-            ["employee", "employee_name", "designation", "branch"],
+            ["employee", "employee_name", "designation", "branch", "resourcing"],
         ),
         "assets": _designer_child_rows(
             getattr(doc, "assets", None),
-            ["asset", "item_name", "asset_category"],
+            ["asset", "item_name", "asset_category", "resourcing"],
         ),
         "shift_mappings": _designer_child_rows(
             getattr(doc, "shift_mappings", None),
             [
                 "group_key", "group", "shift", "employee", "asset", "designation",
                 "row_key", "row_order", "row_label", "row_type", "spare_swing",
-                "missing_asset", "missing_employee", "acting", "plan_slot_key",
+                "missing_asset", "missing_employee", "acting", "plan_slot_key", "resourcing",
             ],
         ),
         "reporting_lines": _designer_child_rows(
@@ -1907,8 +1913,8 @@ def save_site_organogram_designer_state(payload):
 
     _replace_child_table(doc, "asset_categories", payload.get("asset_categories"), ["asset_cateogories"])
     _replace_child_table(doc, "group_headings", payload.get("group_headings"), ["group_key", "group", "shift_design"])
-    _replace_child_table(doc, "employees", payload.get("employees"), ["employee", "employee_name", "designation", "branch"])
-    _replace_child_table(doc, "assets", payload.get("assets"), ["asset", "item_name", "asset_category"])
+    _replace_child_table(doc, "employees", payload.get("employees"), ["employee", "employee_name", "designation", "branch", "resourcing"])
+    _replace_child_table(doc, "assets", payload.get("assets"), ["asset", "item_name", "asset_category", "resourcing"])
     _replace_child_table(
         doc,
         "shift_mappings",
@@ -1916,7 +1922,7 @@ def save_site_organogram_designer_state(payload):
         [
             "group_key", "group", "shift", "employee", "asset", "designation", "row_key",
             "row_order", "row_label", "row_type", "spare_swing",
-            "missing_asset", "missing_employee", "acting", "plan_slot_key",
+            "missing_asset", "missing_employee", "acting", "plan_slot_key", "resourcing",
         ],
     )
     _replace_child_table(

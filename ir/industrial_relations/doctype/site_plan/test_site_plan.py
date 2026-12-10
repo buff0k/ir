@@ -8,7 +8,7 @@ import unittest
 import frappe
 from frappe.utils import add_days, nowdate
 
-from ir.industrial_relations.doctype.site_plan.site_plan import export_site_plan_excel
+from ir.industrial_relations.doctype.site_plan.site_plan import compute_site_plan_totals, export_site_plan_excel
 from ir.tests.test_helpers import IRSyntheticDataTestCase, synthetic_name
 
 # On IntegrationTestCase, the doctype test records and all
@@ -297,7 +297,7 @@ class IntegrationTestSitePlanExcelExport(IRSyntheticDataTestCase):
 		})
 		doc.append("slots", {
 			"group_key": two_team_key, "row_type": "Asset", "asset_category": asset_category,
-			"designation": designation_two, "row_label": "Dozer", "spare_swing": 0,
+			"designation": designation_two, "row_label": "Dozer", "spare_swing": 0, "resourcing": "Supplier",
 		})
 		doc.append("slots", {
 			"group_key": two_team_key, "row_type": "Asset", "asset_category": asset_category,
@@ -318,29 +318,111 @@ class IntegrationTestSitePlanExcelExport(IRSyntheticDataTestCase):
 		wb = load_workbook(BytesIO(filecontent))
 		ws = wb.active
 
-		designation_totals = {}
-		category_totals = {}
+		# TOTAL cells are live formulas (Company + Supplier on that same
+		# row), not point-in-time literals - values_only=True would return
+		# the formula *string* for those cells, not a computed number
+		# (openpyxl never evaluates formulas), so row numbers are tracked
+		# here to verify the formula text itself references the right cells.
+		designation_rows = {}
+		category_rows = {}
+		designation_grand_total_row = None
+		category_grand_total_row = None
 		section = None
-		for row in ws.iter_rows(values_only=True):
-			if row[0] == "TOTAL EMPLOYEES REQUIRED BY DESIGNATION":
+		for row_cells in ws.iter_rows():
+			row_no = row_cells[0].row
+			values = [c.value for c in row_cells]
+			label = values[0]
+			if label == "TOTAL EMPLOYEES REQUIRED BY DESIGNATION":
 				section = "designation"
 				continue
-			if row[0] == "TOTAL ASSETS REQUIRED BY ASSET CATEGORY":
+			if label == "TOTAL ASSETS REQUIRED BY ASSET CATEGORY":
 				section = "category"
 				continue
-			if row[0] in ("DESIGNATION", "ASSET CATEGORY"):
+			if label in ("DESIGNATION", "ASSET CATEGORY"):
 				continue
-			if section == "designation" and row[0] and row[0] != "None":
-				designation_totals[row[0]] = row[1]
-			elif section == "category" and row[0] and row[0] != "None":
-				category_totals[row[0]] = row[1]
+			if label == "TOTAL (ALL DESIGNATIONS)":
+				designation_grand_total_row = (row_no, values)
+				continue
+			if label == "TOTAL (ALL ASSET CATEGORIES)":
+				category_grand_total_row = (row_no, values)
+				continue
+			if section == "designation" and label and label != "None":
+				designation_rows[label] = (row_no, values)
+			elif section == "category" and label and label != "None":
+				category_rows[label] = (row_no, values)
 
-		# designation_one: 1 (plain Designation slot, x2 teams) + 2 (spare
-		# Asset slot's designation is ignored, contributes 0) = 2.
-		self.assertEqual(designation_totals.get(designation_one), 2)
-		# designation_two: 2 (non-spare Asset slot's designation, x2 teams)
-		# + 1 (plain Designation slot in the one-team group, x1) = 3.
-		self.assertEqual(designation_totals.get(designation_two), 3)
+		def assert_same_row_total_formula(row_no, values):
+			self.assertEqual(values[3], f"=B{row_no}+C{row_no}")
+
+		# designation_one: 1 (plain Designation slot, x2 teams, defaults to
+		# Company) + 2 (spare Asset slot's designation is ignored,
+		# contributes 0) = Company 2, Supplier 0.
+		row_no, values = designation_rows[designation_one]
+		self.assertEqual((values[1], values[2]), (2, 0))
+		assert_same_row_total_formula(row_no, values)
+
+		# designation_two: 2 (non-spare Asset slot's designation, x2 teams,
+		# flagged Supplier) + 1 (plain Designation slot in the one-team
+		# group, x1, defaults to Company) = Company 1, Supplier 2.
+		row_no, values = designation_rows[designation_two]
+		self.assertEqual((values[1], values[2]), (1, 2))
+		assert_same_row_total_formula(row_no, values)
+
 		# Asset Category counted once per physical Asset slot (2 Asset
-		# slots in the two-team group), never multiplied by team count.
-		self.assertEqual(category_totals.get(asset_category), 2)
+		# slots in the two-team group), never multiplied by team count -
+		# the spare Dozer defaults to Company, the non-spare Dozer is
+		# flagged Supplier.
+		row_no, values = category_rows[asset_category]
+		self.assertEqual((values[1], values[2]), (1, 1))
+		assert_same_row_total_formula(row_no, values)
+
+		# Grand-total rows: Company/Supplier are SUM() formulas spanning
+		# every data row in that table, and TOTAL is still a same-row
+		# Company + Supplier formula, never a literal.
+		data_rows = sorted(r for r, _ in designation_rows.values())
+		gt_row, gt_values = designation_grand_total_row
+		self.assertEqual(gt_values[1], f"=SUM(B{data_rows[0]}:B{data_rows[-1]})")
+		self.assertEqual(gt_values[2], f"=SUM(C{data_rows[0]}:C{data_rows[-1]})")
+		assert_same_row_total_formula(gt_row, gt_values)
+
+		data_rows = sorted(r for r, _ in category_rows.values())
+		gt_row, gt_values = category_grand_total_row
+		self.assertEqual(gt_values[1], f"=SUM(B{data_rows[0]}:B{data_rows[-1]})")
+		self.assertEqual(gt_values[2], f"=SUM(C{data_rows[0]}:C{data_rows[-1]})")
+		assert_same_row_total_formula(gt_row, gt_values)
+
+	def test_compute_site_plan_totals_pure_function(self):
+		"""Pins compute_site_plan_totals() itself, independent of the openpyxl
+		plumbing export_site_plan_excel() wraps it in - against a hand-built,
+		never-inserted in-memory doc."""
+		designations = frappe.get_all("Designation", limit=2, pluck="name")
+		asset_category = frappe.db.get_value("Asset Category", {}, "name")
+		if len(designations) < 2 or not asset_category:
+			self.skipTest("Site requires at least 2 existing Designations and 1 Asset Category.")
+
+		designation_one, designation_two = designations[0], designations[1]
+		two_team_design = self._make_shift_design(number_of_teams=2)
+
+		doc = frappe.get_doc({
+			"doctype": "Site Plan",
+			"plan_name": synthetic_name("SP"),
+			"status": "Draft",
+			"effective_from": nowdate(),
+			"groups": [{"group": "Group", "group_key": "GRP::fixed", "shift_design": two_team_design.name}],
+			"slots": [
+				{
+					"group_key": "GRP::fixed", "row_type": "Designation",
+					"designation": designation_one, "resourcing": "Company",
+				},
+				{
+					"group_key": "GRP::fixed", "row_type": "Asset", "asset_category": asset_category,
+					"designation": designation_two, "spare_swing": 0, "resourcing": "Supplier",
+				},
+			],
+		})
+
+		totals = compute_site_plan_totals(doc)
+
+		self.assertEqual(totals["designation"][designation_one], {"Company": 2, "Supplier": 0, "Total": 2})
+		self.assertEqual(totals["designation"][designation_two], {"Company": 0, "Supplier": 2, "Total": 2})
+		self.assertEqual(totals["asset_category"][asset_category], {"Company": 0, "Supplier": 1, "Total": 1})

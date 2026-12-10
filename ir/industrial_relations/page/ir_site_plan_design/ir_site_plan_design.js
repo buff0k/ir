@@ -93,6 +93,11 @@ class SitePlanDesigner {
           <div class="so-section__bd"><div class="so-slots"></div></div>
         </div>
 
+        <details class="so-section so-totals-details" open>
+          <summary class="so-section__hd"><div class="so-section__title">${__("Live Totals")}</div><div class="so-section__hint">${__("Required headcount by Designation and required unit count by Asset Category, split Company vs. Supplier - recomputed as you edit, mirroring the Excel export.")}</div></summary>
+          <div class="so-section__bd"><div class="so-totals"></div></div>
+        </details>
+
         <div class="so-section">
           <div class="so-section__hd"><div class="so-section__title">${__("Reporting Lines")}</div><div class="so-section__hint">${__("Reporting relationships between headings (or specific shift columns within a heading).")}</div></div>
           <div class="so-section__bd"><div class="so-reporting"></div></div>
@@ -216,7 +221,67 @@ class SitePlanDesigner {
     this.render_groups();
     this.render_slots();
     this.render_reporting();
+    this.render_totals();
     this.render_save_state();
+  }
+
+  // Mirrors compute_site_plan_totals() in site_plan.py line-for-line against
+  // in-memory state, so the on-screen panel never needs a server round-trip.
+  // Keep both in sync if the underlying business rule ever changes.
+  compute_totals() {
+    const groups = (this.state.groups || []).filter((g) => g.group && g.group_key);
+    const shiftCounts = {};
+    for (const g of groups) shiftCounts[g.group_key] = this.shift_design_team_count(g.shift_design);
+
+    const designationTotals = {};
+    const categoryTotals = {};
+    const bump = (bucket, label, resourcing, count) => {
+      if (!bucket[label]) bucket[label] = { Company: 0, Supplier: 0, Total: 0 };
+      bucket[label][resourcing] += count;
+      bucket[label].Total += count;
+    };
+
+    for (const slot of this.state.slots || []) {
+      const count = shiftCounts[slot.group_key] || 0;
+      const isSpare = !!slot.spare_swing;
+      const resourcing = slot.resourcing === "Supplier" ? "Supplier" : "Company";
+
+      if (slot.row_type === "Designation" && slot.designation) {
+        bump(designationTotals, slot.designation, resourcing, count);
+      }
+      if (slot.row_type === "Asset") {
+        if (slot.asset_category) bump(categoryTotals, slot.asset_category, resourcing, 1);
+        if (slot.designation && !isSpare) bump(designationTotals, slot.designation, resourcing, count);
+      }
+    }
+
+    return { designation: designationTotals, asset_category: categoryTotals };
+  }
+
+  render_totals() {
+    const $w = this.$main.find(".so-totals");
+    if (!$w.length) return;
+    const totals = this.compute_totals();
+
+    const table = (title, bucket) => {
+      const labels = Object.keys(bucket).sort();
+      return `<div class="so-totals__title">${this.esc(title)}</div>
+        ${labels.length ? `<table class="so-table so-totals-grid"><thead><tr>
+            <th>${__("Label")}</th><th>${__("Company")}</th><th>${__("Supplier")}</th><th>${__("Total")}</th>
+          </tr></thead><tbody>
+            ${labels.map((label) => `<tr>
+              <td>${this.esc(label)}</td>
+              <td>${bucket[label].Company}</td>
+              <td>${bucket[label].Supplier}</td>
+              <td>${bucket[label].Total}</td>
+            </tr>`).join("")}
+          </tbody></table>` : `<div class="so-empty">${__("Nothing yet.")}</div>`}`;
+    };
+
+    $w.html(`
+      ${table(__("Employees Required by Designation"), totals.designation)}
+      ${table(__("Assets Required by Asset Category"), totals.asset_category)}
+    `);
   }
 
   new_group_key() {
@@ -320,13 +385,14 @@ class SitePlanDesigner {
     const categoryOptions = (this.bootstrap.asset_categories || []);
 
     const groupsHtml = groups
-      .map((g) => {
+      .map((g, gi) => {
         const rows = this.slots_for_group(g);
         return `<div class="so-group">
           <div class="so-group__hd"><div class="so-group__name">${this.esc(g.group)}</div></div>
           <div class="so-gridwrap"><table class="so-table" data-slot-group-key="${this.esc(g.group_key)}"><tbody class="so-slots-tbody" data-group-key="${this.esc(g.group_key)}" data-group="${this.esc(g.group)}">
-            ${rows.length ? rows.map((r) => `
+            ${rows.length ? rows.map((r, ri) => `
               <tr data-slot-key="${this.esc(r.row_key)}">
+                <td class="so-slot-index-cell">${gi + 1}.${ri + 1}</td>
                 <td class="so-slot-drag-cell"><span class="so-slot-drag-handle" title="${__("Drag to reorder, or drag into another heading below to move it there")}">⠿</span></td>
                 <td><select class="form-control" data-slot-field="row_type">
                   <option value="Designation" ${r.row_type === "Designation" ? "selected" : ""}>${__("Designation")}</option>
@@ -342,6 +408,10 @@ class SitePlanDesigner {
                     ${categoryOptions.map((c) => `<option value="${this.esc(c)}" ${r.asset_category === c ? "selected" : ""}>${this.esc(c)}</option>`).join("")}
                   </select>
                 </td>
+                <td><select class="form-control" data-slot-field="resourcing">
+                  <option value="Company" ${r.resourcing !== "Supplier" ? "selected" : ""}>${__("Company")}</option>
+                  <option value="Supplier" ${r.resourcing === "Supplier" ? "selected" : ""}>${__("Supplier")}</option>
+                </select></td>
                 <td><input class="form-control" data-slot-field="row_label" value="${this.esc(r.row_label || "")}" placeholder="${__("Label")}"></td>
                 <td class="so-slot-spare-cell"><label><input type="checkbox" data-slot-field="spare_swing" ${r.spare_swing ? "checked" : ""}> ${__("Spare / Swing")}</label></td>
                 <td class="so-group-remove-cell so-slot-actions-cell">
@@ -349,7 +419,7 @@ class SitePlanDesigner {
                   <button class="so-icon-btn" data-slot-action="remove" title="${__("Remove")}">×</button>
                 </td>
               </tr>
-            `).join("") : `<tr class="so-slots-empty-row"><td colspan="7"><div class="so-empty">${__("No slots yet.")}</div></td></tr>`}
+            `).join("") : `<tr class="so-slots-empty-row"><td colspan="9"><div class="so-empty">${__("No slots yet.")}</div></td></tr>`}
           </tbody></table></div>
           <button class="btn btn-sm btn-default" data-slot-action="add" data-group-key="${this.esc(g.group_key)}">${__("Add Slot")}</button>
         </div>`;
@@ -368,6 +438,7 @@ class SitePlanDesigner {
         row_type: "Designation",
         designation: "",
         asset_category: "",
+        resourcing: "Company",
         row_label: "",
         row_order: order,
         spare_swing: 0,
@@ -1330,6 +1401,7 @@ class SitePlanDesigner {
   mark_dirty() {
     this.dirty = true;
     this.render_save_state();
+    this.render_totals();
   }
 
   render_save_state() {

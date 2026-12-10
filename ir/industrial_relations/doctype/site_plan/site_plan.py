@@ -1,6 +1,8 @@
 # Copyright (c) 2026, BuFf0k and contributors
 # For license information, please see license.txt
 
+from collections import defaultdict
+
 import frappe
 from frappe import _
 from frappe.model.document import Document
@@ -48,6 +50,10 @@ class SitePlan(Document):
 
 		if self.enabled is None:
 			self.enabled = 1
+
+		for row in self.slots or []:
+			if row.resourcing not in ("Company", "Supplier"):
+				row.resourcing = "Company"
 
 	def ensure_group_keys(self):
 		for row in self.groups or []:
@@ -159,6 +165,39 @@ def _team_count(shift_design):
 		return 0
 
 
+def compute_site_plan_totals(doc):
+	"""Pure computation behind export_site_plan_excel()'s two totals tables.
+
+	Returns {"designation": {label: {"Company": n, "Supplier": n, "Total": n}},
+	         "asset_category": {label: {...}}}. See the comment above this
+	function's call site in export_site_plan_excel() for the business rule
+	behind how Designation vs. Asset Category totals are each counted.
+	"""
+	groups = [row for row in doc.groups or [] if row.group]
+	shift_counts = {row.group_key: _team_count(row.shift_design) for row in groups}
+
+	designation_totals = defaultdict(lambda: {"Company": 0, "Supplier": 0, "Total": 0})
+	category_totals = defaultdict(lambda: {"Company": 0, "Supplier": 0, "Total": 0})
+
+	for slot in doc.slots or []:
+		count = shift_counts.get(slot.group_key, 0)
+		is_spare = cint(slot.spare_swing)
+		resourcing = slot.resourcing if slot.resourcing in ("Company", "Supplier") else "Company"
+
+		if slot.row_type == "Designation" and slot.designation:
+			designation_totals[slot.designation][resourcing] += count
+			designation_totals[slot.designation]["Total"] += count
+		if slot.row_type == "Asset":
+			if slot.asset_category:
+				category_totals[slot.asset_category][resourcing] += 1
+				category_totals[slot.asset_category]["Total"] += 1
+			if slot.designation and not is_spare:
+				designation_totals[slot.designation][resourcing] += count
+				designation_totals[slot.designation]["Total"] += count
+
+	return {"designation": designation_totals, "asset_category": category_totals}
+
+
 @frappe.whitelist()
 def export_site_plan_excel(name):
 	if not name:
@@ -174,7 +213,6 @@ def export_site_plan_excel(name):
 	except ImportError:
 		frappe.throw(_("openpyxl is required for this export but is not installed."))
 
-	from collections import defaultdict
 	from io import BytesIO
 
 	wb = Workbook()
@@ -218,46 +256,35 @@ def export_site_plan_excel(name):
 		styles,
 	)
 
-	# An Asset slot is *one* physical asset that gets a row in every shift
-	# column of its group - a different Designation/Employee operates it in
-	# each shift (rotation), but it's still the same single machine, so the
-	# Asset Category total counts the Slot itself once, never multiplied by
-	# the group's shift-team count. A Designation slot (or the Designation
-	# attached to an Asset slot - the role that operates it) is the opposite:
-	# a *different* person is needed for every shift the group runs, so that
-	# total *is* multiplied by the shift-team count, the same expansion
-	# get_site_plan_template() (ir.industrial_relations.doctype.site_organogram
-	# .site_organogram) uses to build one vacant Organogram row per shift
-	# column, kept independent here rather than importing across doctypes.
-	# A Spare/Swing Asset is a backup unit that's never staffed, so it counts
-	# toward the Asset total but never toward the Designation/headcount total
-	# even if a Designation value happens to be set on it.
-	designation_totals = defaultdict(int)
-	category_totals = defaultdict(int)
-	for slot in doc.slots or []:
-		count = shift_counts.get(slot.group_key, 0)
-		is_spare = cint(slot.spare_swing)
-
-		if slot.row_type == "Designation" and slot.designation:
-			designation_totals[slot.designation] += count
-		if slot.row_type == "Asset":
-			if slot.asset_category:
-				category_totals[slot.asset_category] += 1
-			if slot.designation and not is_spare:
-				designation_totals[slot.designation] += count
+	# See compute_site_plan_totals() for the business rule behind how
+	# Designation vs. Asset Category totals are each counted (including the
+	# Spare/Swing exception), and how Company/Supplier are split out.
+	totals = compute_site_plan_totals(doc)
+	designation_totals = totals["designation"]
+	category_totals = totals["asset_category"]
 
 	row_no = _write_table(
 		ws, row_no, "TOTAL EMPLOYEES REQUIRED BY DESIGNATION",
-		["DESIGNATION", "REQUIRED COUNT"],
-		sorted(([label, count] for label, count in designation_totals.items()), key=lambda r: r[0]),
+		["DESIGNATION", "COMPANY", "SUPPLIER", "TOTAL"],
+		sorted(
+			([label, v["Company"], v["Supplier"], v["Total"]] for label, v in designation_totals.items()),
+			key=lambda r: r[0],
+		),
 		styles,
+		resourcing_split=True,
+		totals_row_label="TOTAL (ALL DESIGNATIONS)",
 	)
 
 	row_no = _write_table(
 		ws, row_no, "TOTAL ASSETS REQUIRED BY ASSET CATEGORY",
-		["ASSET CATEGORY", "REQUIRED COUNT"],
-		sorted(([label, count] for label, count in category_totals.items()), key=lambda r: r[0]),
+		["ASSET CATEGORY", "COMPANY", "SUPPLIER", "TOTAL"],
+		sorted(
+			([label, v["Company"], v["Supplier"], v["Total"]] for label, v in category_totals.items()),
+			key=lambda r: r[0],
+		),
 		styles,
+		resourcing_split=True,
+		totals_row_label="TOTAL (ALL ASSET CATEGORIES)",
 	)
 
 	for col_idx in range(1, ws.max_column + 1):
@@ -274,7 +301,16 @@ def export_site_plan_excel(name):
 	frappe.local.response.type = "binary"
 
 
-def _write_table(ws, row_no, title, headers, rows, styles):
+def _write_table(ws, row_no, title, headers, rows, styles, resourcing_split=False, totals_row_label=None):
+	"""resourcing_split=True means headers end in [..., "COMPANY", "SUPPLIER",
+	"TOTAL"] - the TOTAL cell on each row is then written as a live formula
+	(Company + Supplier on that same row) instead of a point-in-time literal,
+	so it can never silently drift from the two cells it's supposed to
+	represent. totals_row_label, if given, appends a grand-total row below
+	the data with SUM() formulas over the Company/Supplier columns (and a
+	Company+Supplier formula for its own Total cell)."""
+	from openpyxl.utils import get_column_letter
+
 	total_cols = max(1, len(headers))
 
 	ws.merge_cells(start_row=row_no, start_column=1, end_row=row_no, end_column=total_cols)
@@ -292,14 +328,34 @@ def _write_table(ws, row_no, title, headers, rows, styles):
 	row_no += 1
 	data_start = row_no
 
+	company_col = get_column_letter(total_cols - 2) if resourcing_split else None
+	supplier_col = get_column_letter(total_cols - 1) if resourcing_split else None
+
 	if rows:
 		for item in rows:
+			item = list(item)
+			if resourcing_split:
+				item[-1] = f"={company_col}{row_no}+{supplier_col}{row_no}"
 			for idx, value in enumerate(item, start=1):
 				cell = ws.cell(row_no, idx, value)
 				cell.alignment = styles["wrap"]
 			row_no += 1
 	else:
 		ws.cell(row_no, 1, "None")
+		row_no += 1
+	data_end = row_no - 1
+
+	if resourcing_split and totals_row_label:
+		ws.cell(row_no, 1, totals_row_label).font = styles["header_font"]
+		if rows:
+			ws.cell(row_no, total_cols - 2, f"=SUM({company_col}{data_start}:{company_col}{data_end})")
+			ws.cell(row_no, total_cols - 1, f"=SUM({supplier_col}{data_start}:{supplier_col}{data_end})")
+		else:
+			ws.cell(row_no, total_cols - 2, 0)
+			ws.cell(row_no, total_cols - 1, 0)
+		ws.cell(row_no, total_cols, f"={company_col}{row_no}+{supplier_col}{row_no}")
+		for idx in range(1, total_cols + 1):
+			ws.cell(row_no, idx).font = styles["header_font"]
 		row_no += 1
 
 	for row in ws.iter_rows(min_row=data_start - 2, max_row=row_no - 1, min_col=1, max_col=total_cols):

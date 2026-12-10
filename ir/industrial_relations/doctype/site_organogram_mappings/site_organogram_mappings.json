@@ -19,6 +19,7 @@
   "row_label",
   "row_type",
   "spare_swing",
+  "resourcing",
   "missing_asset",
   "missing_employee",
   "plan_slot_key"
@@ -100,6 +101,16 @@
    "label": "Spare / Swing"
   },
   {
+   "default": "Company",
+   "description": "Copied from the originating Site Plan Slot's own resourcing the first time this row is populated from a Plan (see get_site_plan_template()/populate_from_plan()). Not re-derived on later re-populates, so a manual override here survives the same way an Asset row's Designation already does.",
+   "fieldname": "resourcing",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Resourcing",
+   "options": "Company\nSupplier"
+  },
+  {
    "default": "0",
    "fieldname": "missing_asset",
    "fieldtype": "Check",
@@ -131,7 +142,7 @@
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-09-28 14:48:04.578658",
+ "modified": "2026-12-10 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Industrial Relations",
  "name": "Site Organogram Mappings",
