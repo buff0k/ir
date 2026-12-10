@@ -639,6 +639,51 @@ def _hours_for(assignment, date, calendar_rules, holidays, shift_type_hours):
 	return flt(shift_type_hours.get(assignment, 0))
 
 
+def _split_hours_across_midnight(assignment, date, calendar_rules, holidays, shift_type_times, total_hours):
+	"""Splits one resolved (assignment, date, hours) roster entry into 1-2
+	(date, hours) pieces by actual clock time, for a Shift Type whose shift
+	crosses midnight (e.g. 18:00->06:00 credits 6h to its start date and 6h
+	to the NEXT calendar date) - the portion after midnight must be judged
+	by THAT date's own weekday/holiday status (_date_category()), not the
+	date the roster pattern assigned the shift to, even though the calendar
+	display (_iter_daily_assignments()/get_roster_calendar_data()) still
+	shows the whole shift as one label on its start date.
+
+	Deliberate limitation: when a matching Calendar Rule's hours_override is
+	active (see _hours_for()), there is no Shift Type start/end time to
+	split against - hours_override is a flat number, not a time range - so
+	the override's full value stays on its own date, unsplit.
+	"""
+	if not assignment or not total_hours:
+		return [(date, total_hours)]
+
+	rule = _matching_calendar_rule(calendar_rules, date, holidays)
+	override = flt(rule.hours_override) if rule else 0
+	if override:
+		return [(date, total_hours)]
+
+	raw_times = shift_type_times.get(assignment)
+	if not raw_times or raw_times[0] is None or raw_times[1] is None:
+		return [(date, total_hours)]
+
+	from ir.industrial_relations.page.ir_shift_design.ir_shift_design import seconds_since_midnight
+
+	start_seconds = seconds_since_midnight(raw_times[0])
+	end_seconds = seconds_since_midnight(raw_times[1])
+	if end_seconds > start_seconds:
+		return [(date, total_hours)]  # doesn't cross midnight
+
+	before_midnight_hours = round((24 * 3600 - start_seconds) / 3600, 4)
+	after_midnight_hours = round(total_hours - before_midnight_hours, 4)
+
+	pieces = []
+	if before_midnight_hours > 0:
+		pieces.append((date, before_midnight_hours))
+	if after_midnight_hours > 0:
+		pieces.append((add_days(date, 1), after_midnight_hours))
+	return pieces or [(date, total_hours)]
+
+
 def _date_category(date, holidays):
 	"""Public Holiday > Sunday > Saturday > Normal - the precedence Site
 	Budget's overtime costing uses to pick which Overtime Type applies."""
@@ -722,6 +767,7 @@ def _load_roster_context(shift_design, range_start, range_end):
 	shift_type_names.update(row.assignment for row in date_overrides if row.assignment)
 
 	shift_type_hours = {}
+	shift_type_times = {}
 	if shift_type_names:
 		for row in frappe.get_all(
 			"Shift Type",
@@ -729,6 +775,7 @@ def _load_roster_context(shift_design, range_start, range_end):
 			fields=["name", "start_time", "end_time"],
 		):
 			shift_type_hours[row.name] = _duration_hours(row.start_time, row.end_time)
+			shift_type_times[row.name] = (row.start_time, row.end_time)
 
 	holiday_rows = get_sa_public_holidays(range_start, range_end)
 	holidays = {row["date"] for row in holiday_rows}
@@ -742,6 +789,7 @@ def _load_roster_context(shift_design, range_start, range_end):
 		"date_overrides": date_overrides,
 		"shift_type_configs": shift_type_configs,
 		"shift_type_hours": shift_type_hours,
+		"shift_type_times": shift_type_times,
 		"holidays": holidays,
 		"holiday_names": holiday_names,
 		"range_start": range_start,
@@ -787,6 +835,22 @@ def simulate_team_hours_by_month(shift_design, range_start, range_end):
 	from this, even though the Ordinary Hours Limit bucketing itself still
 	operates per pay period (which may not be calendar-aligned).
 
+	Each day's hours are first split across midnight if the Shift Type
+	assigned crosses it (see _split_hours_across_midnight()) - a Saturday
+	Night (18:00->06:00) shift credits 6h to Saturday and 6h to Sunday, each
+	judged by ITS OWN date's category, not the date the roster pattern
+	assigned the shift to.
+
+	Sunday and Public Holiday hours are always, unconditionally non-
+	ordinary: 100% go straight to their own overtime bucket, bypassing the
+	shared per-team-per-pay-period Ordinary Hours Limit ledger entirely
+	(they never reduce it, and are never reduced by it). Normal and
+	Saturday hours keep competing for that same shared cap exactly as
+	before - Saturday's overflow lands in its own "saturday" key, reported
+	alongside Normal's "normal" overflow as a combined "Overtime 1.5" by
+	callers (see ir_shift_design.py's _hours_entry()), since both are the
+	same 1.5x-multiplier overtime.
+
 	Returns {team_key: {month_key: {"ordinary": h, "overtime": {"normal": h,
 	"saturday": h, "sunday": h, "public_holiday": h}}}}, month_key "YYYY-MM".
 	Every enabled team is present as a key, even with an empty month dict if
@@ -800,29 +864,51 @@ def simulate_team_hours_by_month(shift_design, range_start, range_end):
 	results = {team.team_key: {} for team in context["teams"]}
 	ordinary_used = {}  # (team_key, pay-period start date) -> hours already counted as ordinary
 
-	for date, team, assignment, hours, category in _iter_daily_assignments(context):
+	for date, team, assignment, hours, _origin_category in _iter_daily_assignments(context):
 		if not hours:
 			continue
 
-		period_start, period_end = _pay_period_bounds(
-			context["doc"].pay_period_start_day, context["doc"].pay_period_end_day, date
-		)
-		key = (team.team_key, period_start)
-		used = ordinary_used.get(key, 0.0)
-		ordinary_hours = max(min(hours, ordinary_limit - used), 0.0)
-		overtime_hours = hours - ordinary_hours
-		ordinary_used[key] = used + hours
+		for split_date, split_hours in _split_hours_across_midnight(
+			assignment, date, context["calendar_rules"], context["holidays"],
+			context["shift_type_times"], hours,
+		):
+			if not split_hours:
+				continue
 
-		months = results[team.team_key]
-		month_key = pay_period_month_key(period_end)
-		if month_key not in months:
-			months[month_key] = {
-				"ordinary": 0.0,
-				"overtime": {"normal": 0.0, "saturday": 0.0, "sunday": 0.0, "public_holiday": 0.0},
-			}
-		months[month_key]["ordinary"] += ordinary_hours
-		if overtime_hours:
-			months[month_key]["overtime"][category] += overtime_hours
+			# Recomputed fresh per split date, independently of the origin
+			# date - a midnight-crossing shift's after-midnight portion
+			# belongs, calendar-wise, to the NEXT date and is judged by
+			# THAT date's own weekday/holiday status. The pay period/month
+			# a split lands in is likewise computed fresh per split date,
+			# so a split rolling into the next pay period is attributed
+			# there, not to the origin date's period.
+			split_category = _date_category(split_date, context["holidays"])
+			period_start, period_end = _pay_period_bounds(
+				context["doc"].pay_period_start_day, context["doc"].pay_period_end_day, split_date
+			)
+			months = results[team.team_key]
+			month_key = pay_period_month_key(period_end)
+			if month_key not in months:
+				months[month_key] = {
+					"ordinary": 0.0,
+					"overtime": {"normal": 0.0, "saturday": 0.0, "sunday": 0.0, "public_holiday": 0.0},
+				}
+
+			if split_category in ("sunday", "public_holiday"):
+				# Always, unconditionally non-ordinary - bypasses
+				# ordinary_used entirely, in both directions.
+				months[month_key]["overtime"][split_category] += split_hours
+				continue
+
+			key = (team.team_key, period_start)
+			used = ordinary_used.get(key, 0.0)
+			ordinary_hours = max(min(split_hours, ordinary_limit - used), 0.0)
+			overtime_hours = split_hours - ordinary_hours
+			ordinary_used[key] = used + split_hours
+
+			months[month_key]["ordinary"] += ordinary_hours
+			if overtime_hours:
+				months[month_key]["overtime"][split_category] += overtime_hours
 
 	return results
 

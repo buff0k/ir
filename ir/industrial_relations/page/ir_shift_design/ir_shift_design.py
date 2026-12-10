@@ -517,9 +517,13 @@ def _empty_overtime():
 def _hours_entry(ordinary, overtime):
 	ordinary = flt(ordinary)
 	overtime = {category: flt(overtime.get(category)) for category in _OVERTIME_CATEGORIES}
+	overtime_1_5 = overtime["normal"] + overtime["saturday"]
+	total_overtime = overtime_1_5 + overtime["sunday"] + overtime["public_holiday"]
 	return {
 		"ordinary": round(ordinary, 2),
 		"overtime": {category: round(hours, 2) for category, hours in overtime.items()},
+		"overtime_1_5": round(overtime_1_5, 2),
+		"total_overtime": round(total_overtime, 2),
 		"total": round(ordinary + sum(overtime.values()), 2),
 	}
 
@@ -536,9 +540,9 @@ def monthly_hours_summary(teams, hours_by_team_month):
 	engine uses, so none of the three can disagree either.
 
 	Returns [{"month_key", "month_label", "rows": [{"team_key", "team_name",
-	"ordinary", "overtime", "total"}, ...], "total": {...}, "average": {...}}]
-	- "total"/"average" and each row share the same ordinary/overtime/total
-	shape as _hours_entry()."""
+	"ordinary", "overtime", "overtime_1_5", "total_overtime", "total"}, ...],
+	"total": {...}, "average": {...}}] - "total"/"average" and each row
+	share the same shape as _hours_entry()."""
 	all_month_keys = sorted({
 		month_key for months in hours_by_team_month.values() for month_key in months.keys()
 	})
@@ -615,8 +619,8 @@ def _write_hours_summary_sheet(
 	each month, with a TOTAL and AVERAGE row closing out each month block."""
 	ws = wb.create_sheet("Hours Summary")
 	headers = [
-		"MONTH", "TEAM", "ORDINARY HOURS", "OVERTIME (NORMAL)",
-		"OVERTIME (SATURDAY)", "OVERTIME (SUNDAY)", "OVERTIME (PUBLIC HOLIDAY)", "TOTAL HOURS",
+		"MONTH", "TEAM", "ORDINARY HOURS", "OVERTIME 1.5", "SUNDAY OVERTIME",
+		"PPH HOURS", "TOTAL OVERTIME", "TOTAL HOURS",
 	]
 	total_cols = len(headers)
 
@@ -637,8 +641,8 @@ def _write_hours_summary_sheet(
 	def _row_values(entry):
 		overtime = entry["overtime"]
 		return [
-			entry["ordinary"], overtime["normal"], overtime["saturday"],
-			overtime["sunday"], overtime["public_holiday"], entry["total"],
+			entry["ordinary"], entry["overtime_1_5"], overtime["sunday"],
+			overtime["public_holiday"], entry["total_overtime"], entry["total"],
 		]
 
 	table_rows = []
@@ -784,29 +788,38 @@ def _shift_type_options():
 	]
 
 
+def seconds_since_midnight(value):
+	"""Parses a Frappe Time-fieldtype value (a datetime.timedelta from the
+	DB, or an "HH:MM[:SS]" string from client-side bootstrap data) into
+	seconds since midnight. Shared by _duration_hours() (a shift's total
+	length) and shift_design.py's _split_hours_across_midnight() (where
+	exactly midnight falls within a shift, to split its hours by clock
+	time)."""
+	if value is None:
+		return 0
+	if hasattr(value, "total_seconds"):
+		return value.total_seconds()
+
+	text = str(value).split(".")[0]
+	for date_format in ("%H:%M:%S", "%H:%M"):
+		try:
+			parsed = datetime.strptime(text, date_format)
+			return (
+				parsed.hour * 3600
+				+ parsed.minute * 60
+				+ parsed.second
+			)
+		except ValueError:
+			continue
+	return 0
+
+
 def _duration_hours(start, end):
 	if start is None or end is None:
 		return 0
 
-	def seconds(value):
-		if hasattr(value, "total_seconds"):
-			return value.total_seconds()
-
-		text = str(value).split(".")[0]
-		for date_format in ("%H:%M:%S", "%H:%M"):
-			try:
-				parsed = datetime.strptime(text, date_format)
-				return (
-					parsed.hour * 3600
-					+ parsed.minute * 60
-					+ parsed.second
-				)
-			except ValueError:
-				continue
-		return 0
-
-	start_seconds = seconds(start)
-	end_seconds = seconds(end)
+	start_seconds = seconds_since_midnight(start)
+	end_seconds = seconds_since_midnight(end)
 	if end_seconds <= start_seconds:
 		end_seconds += 24 * 3600
 

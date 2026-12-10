@@ -24,6 +24,7 @@ class SitePlanDesigner {
     this.bootstrap = {};
     this.state = this.blank_state();
     this.dirty = false;
+    this._slotSortField = {};
   }
 
   blank_state() {
@@ -292,8 +293,11 @@ class SitePlanDesigner {
     const $w = this.$main.find(".so-groups");
     const rows = this.state.groups || [];
     $w.html(`
-      ${rows.length ? `<table class="so-table"><tbody>${rows.map((g, i) => `
-        <tr data-group-index="${i}">
+      ${rows.length ? `<table class="so-table"><thead><tr>
+        <th></th><th>${__("Heading Name")}</th><th>${__("Shift Design")}</th><th></th>
+      </tr></thead><tbody class="so-groups-tbody">${rows.map((g, i) => `
+        <tr data-group-index="${i}" data-group-key="${this.esc(g.group_key)}">
+          <td class="so-slot-drag-cell"><span class="so-group-drag-handle so-slot-drag-handle" title="${__("Drag to reorder")}">⠿</span></td>
           <td><input class="form-control" data-group-field="group" value="${this.esc(g.group || "")}" placeholder="${__("Heading name")}"></td>
           <td><select class="form-control" data-group-field="shift_design">
             <option value="">${this.esc(__("Select Shift Design"))}</option>
@@ -303,6 +307,8 @@ class SitePlanDesigner {
         </tr>`).join("")}</tbody></table>` : `<div class="so-empty">${__("No group headings configured.")}</div>`}
       <button class="btn btn-sm btn-default" data-group-action="add">${__("Add Group Heading")}</button>
     `);
+
+    this.bind_groups_sortable($w);
 
     $w.find('[data-group-action="add"]').on("click", () => {
       this.state.groups.push({ group_key: this.new_group_key(), group: "", shift_design: "" });
@@ -362,6 +368,40 @@ class SitePlanDesigner {
     });
   }
 
+  // Group Heading order drives this.state.groups' own array order, which in
+  // turn drives the Slots section's block order and the reporting-line
+  // diagram's group_order - so reordering the DOM rows here is enough; there
+  // is no separate persisted "order" field to keep in sync (idx is derived
+  // from array position when the child table saves).
+  bind_groups_sortable($w) {
+    if (!window.Sortable) return;
+    if (this._groupsSortable) this._groupsSortable.destroy();
+    const tbody = $w.find(".so-groups-tbody").get(0);
+    if (!tbody) return;
+    this._groupsSortable = new Sortable(tbody, {
+      handle: ".so-group-drag-handle",
+      animation: 150,
+      onEnd: () => this.handle_groups_reordered(),
+    });
+  }
+
+  handle_groups_reordered() {
+    const byGroupKey = new Map(this.state.groups.map((g) => [g.group_key, g]));
+    const reordered = [];
+    this.$main.find(".so-groups-tbody tr[data-group-key]").each((_, tr) => {
+      const g = byGroupKey.get($(tr).attr("data-group-key"));
+      if (g) reordered.push(g);
+    });
+    for (const g of this.state.groups) {
+      if (!reordered.includes(g)) reordered.push(g);
+    }
+    this.state.groups = reordered;
+    this.mark_dirty();
+    this.render_groups();
+    this.render_slots();
+    this.render_reporting();
+  }
+
   new_slot_key() {
     return `SLOT::${frappe.utils.get_random(10)}`;
   }
@@ -389,7 +429,10 @@ class SitePlanDesigner {
         const rows = this.slots_for_group(g);
         return `<div class="so-group">
           <div class="so-group__hd"><div class="so-group__name">${this.esc(g.group)}</div></div>
-          <div class="so-gridwrap"><table class="so-table" data-slot-group-key="${this.esc(g.group_key)}"><tbody class="so-slots-tbody" data-group-key="${this.esc(g.group_key)}" data-group="${this.esc(g.group)}">
+          <div class="so-gridwrap"><table class="so-table" data-slot-group-key="${this.esc(g.group_key)}"><thead><tr>
+            <th>${__("#")}</th><th></th><th>${__("Row Type")}</th><th>${__("Designation")}</th><th>${__("Asset Category")}</th>
+            <th>${__("Resourcing")}</th><th>${__("Label")}</th><th>${__("Spare / Swing")}</th><th>${__("Actions")}</th>
+          </tr></thead><tbody class="so-slots-tbody" data-group-key="${this.esc(g.group_key)}" data-group="${this.esc(g.group)}">
             ${rows.length ? rows.map((r, ri) => `
               <tr data-slot-key="${this.esc(r.row_key)}">
                 <td class="so-slot-index-cell">${gi + 1}.${ri + 1}</td>
@@ -422,6 +465,12 @@ class SitePlanDesigner {
             `).join("") : `<tr class="so-slots-empty-row"><td colspan="9"><div class="so-empty">${__("No slots yet.")}</div></td></tr>`}
           </tbody></table></div>
           <button class="btn btn-sm btn-default" data-slot-action="add" data-group-key="${this.esc(g.group_key)}">${__("Add Slot")}</button>
+          <span class="so-slot-sort-controls">
+            <select class="form-control so-slot-sort-field" data-group-key="${this.esc(g.group_key)}">
+              ${this.slot_sort_fields().map((f) => `<option value="${f.value}" ${this.slot_sort_field_for(g.group_key) === f.value ? "selected" : ""}>${this.esc(f.label)}</option>`).join("")}
+            </select>
+            <button class="btn btn-sm btn-default" data-slot-action="sort" data-group-key="${this.esc(g.group_key)}" title="${__("Sort this heading's rows by the selected column")}">${__("Sort Rows")}</button>
+          </span>
         </div>`;
       })
       .join("");
@@ -445,6 +494,16 @@ class SitePlanDesigner {
       });
       this.mark_dirty();
       this.render_slots();
+    });
+
+    $w.find(".so-slot-sort-field").on("change", (ev) => {
+      const groupKey = $(ev.currentTarget).data("group-key");
+      this._slotSortField[groupKey] = ev.currentTarget.value;
+    });
+
+    $w.find('[data-slot-action="sort"]').on("click", (ev) => {
+      const groupKey = $(ev.currentTarget).data("group-key");
+      this.sort_group_slots(groupKey, this.slot_sort_field_for(groupKey));
     });
 
     $w.find('[data-slot-action="remove"]').on("click", (ev) => {
@@ -498,6 +557,61 @@ class SitePlanDesigner {
     for (const row of this.state.slots) {
       if (row.group_key === groupKey) row.row_order = order++;
     }
+  }
+
+  // One-click alternative to manually dragging every row into order - sorts
+  // by whichever column the user picked in that heading's sort dropdown
+  // (remembered per group_key across re-renders via this._slotSortField).
+  // Every option's value/label is the literal Slots table column it sorts
+  // by - "#"/"Actions" aren't data columns, so they're the only two skipped.
+  slot_sort_fields() {
+    return [
+      { value: "row_type", label: __("Row Type") },
+      { value: "designation", label: __("Designation") },
+      { value: "asset_category", label: __("Asset Category") },
+      { value: "resourcing", label: __("Resourcing") },
+      { value: "row_label", label: __("Label") },
+      { value: "spare_swing", label: __("Spare / Swing") },
+    ];
+  }
+
+  slot_sort_field_for(groupKey) {
+    return this._slotSortField[groupKey] || "designation";
+  }
+
+  slot_sort_key(r, field) {
+    switch (field) {
+      case "row_type":
+        return r.row_type || "";
+      case "designation":
+        return r.designation || "";
+      case "asset_category":
+        return r.asset_category || "";
+      case "resourcing":
+        return r.resourcing === "Supplier" ? "Supplier" : "Company";
+      case "row_label":
+        return r.row_label || "";
+      case "spare_swing":
+        return r.spare_swing ? 1 : 0;
+      default:
+        return "";
+    }
+  }
+
+  sort_group_slots(groupKey, field = "designation") {
+    const rows = this.slots_for_group({ group_key: groupKey });
+    rows.sort((a, b) => {
+      const ka = this.slot_sort_key(a, field);
+      const kb = this.slot_sort_key(b, field);
+      const primary = typeof ka === "number" || typeof kb === "number"
+        ? ka - kb
+        : ka.localeCompare(kb, undefined, { numeric: true, sensitivity: "base" });
+      return primary || (a.row_label || "").localeCompare(b.row_label || "", undefined, { numeric: true, sensitivity: "base" });
+    });
+    let order = 1;
+    for (const row of rows) row.row_order = order++;
+    this.mark_dirty();
+    this.render_slots();
   }
 
   // One Sortable instance per heading's <tbody>, all sharing the same

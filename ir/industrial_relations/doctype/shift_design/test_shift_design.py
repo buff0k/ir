@@ -19,10 +19,12 @@ from ir.industrial_relations.doctype.shift_design.shift_design import (
 	_matching_calendar_rule,
 	_pattern_day_for_date,
 	_pay_period_bounds,
+	_split_hours_across_midnight,
 	count_pay_periods_in_range,
 	expand_range_to_pay_periods,
 	list_pay_periods_in_range,
 	pay_period_month_key,
+	simulate_team_hours_by_month,
 	team_color,
 )
 from ir.tests.test_helpers import IRSyntheticDataTestCase, synthetic_name
@@ -217,6 +219,52 @@ class TestHoursFor(unittest.TestCase):
 			"Day Shift", getdate("2026-01-01"), [rule], {"2026-01-01"}, {"Day Shift": 12.0}
 		)
 		self.assertEqual(hours, 12.0)
+
+
+class TestSplitHoursAcrossMidnight(unittest.TestCase):
+	"""_split_hours_across_midnight(): a midnight-crossing Shift Type splits
+	its hours proportionally by clock time into its start-date and
+	next-date portions; a non-crossing shift or an active hours_override
+	is left unsplit."""
+
+	def test_midnight_crossing_shift_splits_by_clock_time(self):
+		# Saturday Night, 18:00 -> 06:00, 12h total, assigned on a Saturday -
+		# splits into 6h Saturday + 6h Sunday.
+		shift_type_times = {"Night": ("18:00:00", "06:00:00")}
+		pieces = _split_hours_across_midnight(
+			"Night", getdate("2026-07-11"), [], set(), shift_type_times, 12.0
+		)
+		self.assertEqual(
+			pieces,
+			[(getdate("2026-07-11"), 6.0), (getdate("2026-07-12"), 6.0)],
+		)
+
+	def test_non_crossing_shift_is_not_split(self):
+		shift_type_times = {"Day": ("07:00:00", "16:00:00")}
+		pieces = _split_hours_across_midnight(
+			"Day", getdate("2026-07-11"), [], set(), shift_type_times, 9.0
+		)
+		self.assertEqual(pieces, [(getdate("2026-07-11"), 9.0)])
+
+	def test_hours_override_is_not_split(self):
+		# No time-anchor to split against when a Calendar Rule's
+		# hours_override is active - deliberate limitation.
+		rule = _row(rule_type="Public Holiday", priority=0, enabled=1, hours_override=8.0)
+		shift_type_times = {"Night": ("18:00:00", "06:00:00")}
+		pieces = _split_hours_across_midnight(
+			"Night", getdate("2026-01-01"), [rule], {"2026-01-01"}, shift_type_times, 8.0
+		)
+		self.assertEqual(pieces, [(getdate("2026-01-01"), 8.0)])
+
+	def test_blank_assignment_is_untouched(self):
+		pieces = _split_hours_across_midnight("", getdate("2026-07-11"), [], set(), {}, 0)
+		self.assertEqual(pieces, [(getdate("2026-07-11"), 0)])
+
+	def test_missing_shift_type_times_falls_back_to_unsplit(self):
+		pieces = _split_hours_across_midnight(
+			"Unknown", getdate("2026-07-11"), [], set(), {}, 9.0
+		)
+		self.assertEqual(pieces, [(getdate("2026-07-11"), 9.0)])
 
 
 class TestDateCategory(unittest.TestCase):
@@ -429,3 +477,91 @@ class TestContractWorkingHours(IRSyntheticDataTestCase):
 	def test_one_team_on_a_fortnight_cycle_is_rotating(self):
 		hours = self.design(["A"], 14, [("A", 1, self.day)]).get_contract_working_hours()
 		self.assertEqual(hours.style, "Rotating")
+
+
+class TestSimulateTeamHoursByMonthMidnightAndBucketing(IRSyntheticDataTestCase):
+	"""End-to-end test of simulate_team_hours_by_month() against a real saved
+	Shift Design, covering both fixes together: a midnight-crossing Saturday
+	Night shift split proportionally by clock time (each portion judged by
+	ITS OWN date's category), and Sunday hours bypassing the shared Ordinary
+	Hours Limit pool entirely while Saturday/Normal still compete for it
+	exactly as before. Monday 6 - Sunday 12 July 2026 is a SA-public-holiday
+	-free week, so no Public Holiday category sneaks into the expected
+	numbers."""
+
+	def setUp(self):
+		super().setUp()
+		self.day = self._shift_type("Day", "07:00:00", "16:00:00")  # 9h
+		self.sat_night = self._shift_type("SatNight", "18:00:00", "06:00:00")  # 12h, crosses midnight
+		self.sun_day = self._shift_type("SunDay", "07:00:00", "19:00:00")  # 12h
+
+	def _shift_type(self, label, start, end):
+		doc = frappe.get_doc({
+			"doctype": "Shift Type", "name": synthetic_name(label),
+			"start_time": start, "end_time": end,
+		})
+		doc.insert(ignore_permissions=True)
+		self.track("Shift Type", doc.name)
+		return doc.name
+
+	def test_sunday_bypasses_cap_and_saturday_night_splits_across_midnight(self):
+		team_key = f"TEAM::{frappe.generate_hash(length=6)}"
+		doc = frappe.get_doc({
+			"doctype": "Shift Design",
+			"design_name": synthetic_name("SD"),
+			"effective_from": "2026-07-06",
+			"anchor_date": "2026-07-06",  # a Monday
+			"number_of_teams": 1,
+			"cycle_length": 7,
+			"ordinary_hours_limit": 40,
+			"shift_types": [
+				{"shift_type": self.day}, {"shift_type": self.sat_night}, {"shift_type": self.sun_day},
+			],
+			"teams": [{"team_key": team_key, "team_name": "Team 1", "display_order": 0, "enabled": 1}],
+			"pattern": [
+				{"team_key": team_key, "pattern_day": 1, "assignment": self.day},
+				{"team_key": team_key, "pattern_day": 2, "assignment": self.day},
+				{"team_key": team_key, "pattern_day": 3, "assignment": self.day},
+				{"team_key": team_key, "pattern_day": 4, "assignment": self.day},
+				{"team_key": team_key, "pattern_day": 5, "assignment": self.day},
+				{"team_key": team_key, "pattern_day": 6, "assignment": self.sat_night},
+				{"team_key": team_key, "pattern_day": 7, "assignment": self.sun_day},
+			],
+		})
+		doc.insert(ignore_permissions=True)
+		self.track("Shift Design", doc.name)
+
+		by_month = simulate_team_hours_by_month(doc.name, getdate("2026-07-06"), getdate("2026-07-12"))
+		month = by_month[team_key]["2026-07"]
+
+		# Mon-Thu: 9h/day fully ordinary (36h). Friday: cap of 40 is reached
+		# 4h into the day -> 4h ordinary + 5h overtime. Pre-existing
+		# shared-cap behaviour, unchanged by this fix.
+		self.assertEqual(month["ordinary"], 40.0)
+		self.assertEqual(month["overtime"]["normal"], 5.0)
+
+		# Saturday Night (18:00->06:00) splits into 6h Saturday + 6h Sunday.
+		# The cap is already exhausted (used=45 > 40), so the Saturday 6h is
+		# 100% overtime, merged into the SAME bucket Normal's overflow uses
+		# (Bug 2's "Saturday keeps competing for the shared cap" requirement).
+		self.assertEqual(month["overtime"]["saturday"], 6.0)
+
+		# The Sunday-side split of the Saturday Night shift (6h) PLUS the
+		# full Sunday Day shift (12h) both bypass the ordinary cap entirely -
+		# 18h, all landing in "sunday", none silently absorbed into
+		# "ordinary" just because the team was nowhere near the cap on a
+		# fresh Sunday (this is Bug 2 itself).
+		self.assertEqual(month["overtime"]["sunday"], 18.0)
+		self.assertEqual(month["overtime"]["public_holiday"], 0.0)
+
+		# Sanity: no hours created or lost overall (45h Mon-Fri + 12h Sat +
+		# 12h Sun = 69h in; 40 ordinary + 5+6+18 overtime = 69h out).
+		total = month["ordinary"] + sum(month["overtime"].values())
+		self.assertEqual(total, 69.0)
+
+		# "Overtime 1.5" / "Total Overtime" rollups the UI/Excel derive from
+		# this same data (see ir_shift_design.py's _hours_entry()).
+		overtime_1_5 = month["overtime"]["normal"] + month["overtime"]["saturday"]
+		total_overtime = overtime_1_5 + month["overtime"]["sunday"] + month["overtime"]["public_holiday"]
+		self.assertEqual(overtime_1_5, 11.0)
+		self.assertEqual(total_overtime, 29.0)

@@ -1338,7 +1338,6 @@ class ShiftPatternModeller {
 
     for (const date of dates) {
       const assignments = this.assignments_for_date(date);
-      const period = this.pay_period_for_date(date);
 
       for (const team of teams) {
         const assignment = assignments[team.team_key] || "";
@@ -1349,34 +1348,46 @@ class ShiftPatternModeller {
         const hours = this.hours_for(assignment, date);
         const totalRow = totals[team.team_key];
 
+        // by_type/Total stay keyed to the unsplit, origin-date hours -
+        // unrelated to the Ordinary/Sunday/Holiday bucket model below.
         this.add_assignment_hours(totalRow, assignment, hours);
 
-        if (this.holidays.has(date)) {
-          totalRow.holiday += hours;
-          continue;
+        // A midnight-crossing shift (e.g. 18:00->06:00) splits into its
+        // start-date and next-date portions here, each then judged by ITS
+        // OWN date's weekday/holiday status - see
+        // split_hours_across_midnight().
+        for (const [splitDate, splitHours] of this.split_hours_across_midnight(assignment, date, hours)) {
+          if (!splitHours) continue;
+
+          if (this.holidays.has(splitDate)) {
+            totalRow.holiday += splitHours;
+            continue;
+          }
+
+          if (moment(splitDate).day() === 0) {
+            totalRow.sunday += splitHours;
+            continue;
+          }
+
+          // Ordinary Hours Limit bucketing still resets per pay period (same
+          // precedence simulate_team_hours_by_month() uses server-side), even
+          // though the Monthly Breakdown table showing where it lands is now
+          // rendered from that server function instead - see
+          // render_monthly_hours_table(). Recomputed per split date - a
+          // split rolling into the next pay period is attributed there.
+          const period = this.pay_period_for_date(splitDate);
+          const ordinaryKey = `${team.team_key}:${period.key}`;
+          ordinaryUsed[ordinaryKey] ||= 0;
+          const limit = flt(this.state.ordinary_hours_limit || 0);
+          const ordinary = Math.max(
+            Math.min(splitHours, limit - ordinaryUsed[ordinaryKey]),
+            0,
+          );
+
+          totalRow.ordinary += ordinary;
+          totalRow.overtime += splitHours - ordinary;
+          ordinaryUsed[ordinaryKey] += splitHours;
         }
-
-        if (moment(date).day() === 0) {
-          totalRow.sunday += hours;
-          continue;
-        }
-
-        // Ordinary Hours Limit bucketing still resets per pay period (same
-        // precedence simulate_team_hours_by_month() uses server-side), even
-        // though the Monthly Breakdown table showing where it lands is now
-        // rendered from that server function instead - see
-        // render_monthly_hours_table().
-        const ordinaryKey = `${team.team_key}:${period.key}`;
-        ordinaryUsed[ordinaryKey] ||= 0;
-        const limit = flt(this.state.ordinary_hours_limit || 0);
-        const ordinary = Math.max(
-          Math.min(hours, limit - ordinaryUsed[ordinaryKey]),
-          0,
-        );
-
-        totalRow.ordinary += ordinary;
-        totalRow.overtime += hours - ordinary;
-        ordinaryUsed[ordinaryKey] += hours;
       }
     }
 
@@ -1415,10 +1426,10 @@ class ShiftPatternModeller {
               <th>${__("Month")}</th>
               <th>${__("Team")}</th>
               <th>${__("Ordinary")}</th>
-              <th>${__("Normal OT")}</th>
-              <th>${__("Saturday OT")}</th>
-              <th>${__("Sunday OT")}</th>
-              <th>${__("Public Holiday OT")}</th>
+              <th>${__("Overtime 1.5")}</th>
+              <th>${__("Sunday Overtime")}</th>
+              <th>${__("PPH Hours")}</th>
+              <th>${__("Total Overtime")}</th>
               <th>${__("Total")}</th>
             </tr>
           </thead>
@@ -1458,10 +1469,10 @@ class ShiftPatternModeller {
         ${monthCell}
         <td class="sdm-team-cell" ${teamStyle}>${frappe.utils.escape_html(row.team_name)}</td>
         <td>${this.num(row.ordinary)}</td>
-        <td>${this.num(row.overtime.normal)}</td>
-        <td>${this.num(row.overtime.saturday)}</td>
+        <td>${this.num(row.overtime_1_5)}</td>
         <td>${this.num(row.overtime.sunday)}</td>
         <td>${this.num(row.overtime.public_holiday)}</td>
+        <td>${this.num(row.total_overtime)}</td>
         <td>${this.num(row.total)}</td>
       </tr>
     `;
@@ -1513,9 +1524,10 @@ class ShiftPatternModeller {
             <tr>
               <th>${__("Team")}</th>
               <th>${__("Ordinary")}</th>
-              <th>${__("Normal OT")}</th>
-              <th>${__("Sunday")}</th>
-              <th>${__("Public Holiday")}</th>
+              <th>${__("Overtime 1.5")}</th>
+              <th>${__("Sunday Overtime")}</th>
+              <th>${__("PPH Hours")}</th>
+              <th>${__("Total Overtime")}</th>
               <th>${__("Total")}</th>
               ${typeHeaders}
             </tr>
@@ -1531,6 +1543,7 @@ class ShiftPatternModeller {
       .map((name) => `<td>${this.num(row.by_type[name] || 0)}</td>`)
       .join("");
     const teamColor = this.team_color(row.team_key);
+    const totalOvertime = row.overtime + row.sunday + row.holiday;
 
     return `
       <tr>
@@ -1539,6 +1552,7 @@ class ShiftPatternModeller {
         <td>${this.num(row.overtime)}</td>
         <td>${this.num(row.sunday)}</td>
         <td>${this.num(row.holiday)}</td>
+        <td>${this.num(totalOvertime)}</td>
         <td>${this.num(row.total)}</td>
         ${typeCells}
       </tr>
@@ -1899,6 +1913,55 @@ class ShiftPatternModeller {
     // and validate_shift_types() on save rejects any Shift Type that can't
     // compute a duration, so this should always be a real number.
     return flt(shiftType?.hours);
+  }
+
+  // Ports shift_design.py's seconds_since_midnight().
+  seconds_since_midnight(value) {
+    if (!value) return 0;
+    const [h = 0, m = 0, s = 0] = String(value)
+      .split(":")
+      .map((part) => parseInt(part, 10) || 0);
+    return h * 3600 + m * 60 + s;
+  }
+
+  // Ports shift_design.py's _split_hours_across_midnight(): splits one
+  // resolved (assignment, date, hours) entry into 1-2 (date, hours) pieces
+  // by actual clock time, for a Shift Type whose shift crosses midnight -
+  // the portion after midnight belongs to the NEXT calendar date. Same
+  // deliberate limitation as the Python port: an active hours_override has
+  // no time-anchor to split against, so it stays unsplit on its own date.
+  split_hours_across_midnight(assignment, date, hours) {
+    if (!assignment || !hours) {
+      return [[date, hours]];
+    }
+
+    const rule = this.matching_calendar_rule(date);
+    const override = flt(rule?.hours_override);
+    if (override) {
+      return [[date, hours]];
+    }
+
+    const shiftType = (this.bootstrap.shift_types || []).find(
+      (row) => row.name === assignment,
+    );
+    if (!shiftType || !shiftType.start_time || !shiftType.end_time) {
+      return [[date, hours]];
+    }
+
+    const startSeconds = this.seconds_since_midnight(shiftType.start_time);
+    const endSeconds = this.seconds_since_midnight(shiftType.end_time);
+    if (endSeconds > startSeconds) {
+      return [[date, hours]]; // doesn't cross midnight
+    }
+
+    const beforeMidnight = Math.round(((24 * 3600 - startSeconds) / 3600) * 10000) / 10000;
+    const afterMidnight = Math.round((hours - beforeMidnight) * 10000) / 10000;
+    const nextDate = moment(date).add(1, "day").format("YYYY-MM-DD");
+
+    const pieces = [];
+    if (beforeMidnight > 0) pieces.push([date, beforeMidnight]);
+    if (afterMidnight > 0) pieces.push([nextDate, afterMidnight]);
+    return pieces.length ? pieces : [[date, hours]];
   }
 
   pattern_date(day) {
