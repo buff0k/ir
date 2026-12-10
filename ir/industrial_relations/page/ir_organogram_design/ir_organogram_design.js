@@ -433,6 +433,7 @@ class SiteOrganogramDesigner {
           existing.designation = row.designation;
           refreshedDesignations++;
         }
+        if (!existing.resourcing && row.resourcing) existing.resourcing = row.resourcing;
         continue;
       }
 
@@ -1258,11 +1259,15 @@ class SiteOrganogramDesigner {
     const branchTag = differentBranch
       ? `<div class="so-card__warning" title="${this.esc(__("This Employee's own record shows Branch {0}, not {1}.", [e.branch, this.state.branch]))}">&#9888; ${__("Home")}: ${this.esc(e.branch)}</div>`
       : "";
-    return `<div class="so-card ${differentBranch?"so-card--branch-exception":""}" draggable="true" data-drag-type="${type}" data-employee="${this.esc(e.employee)}" ${payload?`data-payload='${this.esc(JSON.stringify(payload))}'`:""}><div class="so-card__title">${this.esc(e.employee_name||e.employee)} (${this.esc(e.employee)})</div><div class="so-card__meta">${this.esc(e.designation||"")}</div>${branchTag}</div>`;
+    const supplier = e.resourcing==="Supplier";
+    const resourcingToggle = type==="employee"
+      ? `<button type="button" class="so-resourcing-toggle ${supplier?"is-supplier":""}" data-action="toggle-emp-resourcing" data-employee="${this.esc(e.employee)}" title="${__("Toggle whether this Employee is Company or Supplier resourced")}">${supplier?__("Supplier"):__("Company")}</button>`
+      : "";
+    return `<div class="so-card ${differentBranch?"so-card--branch-exception":""}" draggable="true" data-drag-type="${type}" data-employee="${this.esc(e.employee)}" ${payload?`data-payload='${this.esc(JSON.stringify(payload))}'`:""}><div class="so-card__title">${this.esc(e.employee_name||e.employee)} (${this.esc(e.employee)})</div><div class="so-card__meta">${this.esc(e.designation||"")}</div>${branchTag}${resourcingToggle}</div>`;
   }
-  asset_card(a) { return `<div class="so-card" draggable="true" data-drag-type="asset" data-asset="${this.esc(a.asset)}"><div class="so-card__title">${this.esc(a.asset)}</div><div class="so-card__meta">${this.esc(a.item_name||a.asset_category||"")}</div></div>`; }
+  asset_card(a) { const supplier=a.resourcing==="Supplier"; return `<div class="so-card" draggable="true" data-drag-type="asset" data-asset="${this.esc(a.asset)}"><div class="so-card__title">${this.esc(a.asset)}</div><div class="so-card__meta">${this.esc(a.item_name||a.asset_category||"")}</div><button type="button" class="so-resourcing-toggle ${supplier?"is-supplier":""}" data-action="toggle-asset-resourcing" data-asset="${this.esc(a.asset)}" title="${__("Toggle whether this Asset is Company or Supplier resourced")}">${supplier?__("Supplier"):__("Company")}</button></div>`; }
   designation_card(d) { return `<div class="so-card" draggable="true" data-drag-type="designation" data-designation="${this.esc(d)}"><div class="so-card__title">${this.esc(d)}</div></div>`; }
-  row_label(r) { if(r.row_type==="Asset"){ const a=this.asset_by_id(r.asset); const spare=!!r.spare_swing; return `<div class="so-rowlabel ${spare?"is-spare":""}"><div class="so-rowlabel__title">${this.esc(a?.asset||r.row_label||"Missing")}</div><div class="so-rowlabel__meta">${this.esc(a?.item_name||a?.asset_category||"")}</div><button type="button" class="so-spare-toggle ${spare?"is-active":""}" data-action="toggle-spare" data-group-key="${this.esc(r.group_key)}" data-row-key="${this.esc(r.row_key)}" title="${__("Mark this Asset as Spare / Swing — it won't accept Employees")}">${spare?__("Spare / Swing"):__("Mark Spare / Swing")}</button><button type="button" class="so-designation-toggle ${r.designation?"is-active":""}" data-action="set-designation" data-group-key="${this.esc(r.group_key)}" data-row-key="${this.esc(r.row_key)}" title="${__("Set the default Designation for this Asset — used to count vacancies by role")}">${this.esc(r.designation||__("Set Designation"))}</button></div>`;} return `<div class="so-rowlabel so-rowlabel--desig"><div class="so-rowlabel__title">${this.esc(r.row_label||"Designation")}</div></div>`; }
+  row_label(r) { const supplier=r.resourcing==="Supplier"; const resourcingToggle=`<button type="button" class="so-resourcing-toggle ${supplier?"is-supplier":""}" data-action="toggle-mapping-resourcing" data-group-key="${this.esc(r.group_key)}" data-row-key="${this.esc(r.row_key)}" title="${__("Toggle whether this position is Company or Supplier resourced")}">${supplier?__("Supplier"):__("Company")}</button>`; if(r.row_type==="Asset"){ const a=this.asset_by_id(r.asset); const spare=!!r.spare_swing; return `<div class="so-rowlabel ${spare?"is-spare":""}"><div class="so-rowlabel__title">${this.esc(a?.asset||r.row_label||"Missing")}</div><div class="so-rowlabel__meta">${this.esc(a?.item_name||a?.asset_category||"")}</div><button type="button" class="so-spare-toggle ${spare?"is-active":""}" data-action="toggle-spare" data-group-key="${this.esc(r.group_key)}" data-row-key="${this.esc(r.row_key)}" title="${__("Mark this Asset as Spare / Swing — it won't accept Employees")}">${spare?__("Spare / Swing"):__("Mark Spare / Swing")}</button><button type="button" class="so-designation-toggle ${r.designation?"is-active":""}" data-action="set-designation" data-group-key="${this.esc(r.group_key)}" data-row-key="${this.esc(r.row_key)}" title="${__("Set the default Designation for this Asset — used to count vacancies by role")}">${this.esc(r.designation||__("Set Designation"))}</button>${resourcingToggle}</div>`;} return `<div class="so-rowlabel so-rowlabel--desig"><div class="so-rowlabel__title">${this.esc(r.row_label||"Designation")}</div></div>${resourcingToggle}`; }
   slot_html(g,shift,identity) { const r=this.find_mapping(g.group_key,shift,identity.row_key); const spare=!!r?.spare_swing; const e=r?.employee?this.employee_by_id(r.employee):null; const acting=!!(e&&r?.acting); const stateClass=spare?"is-spare":e?"is-filled":"is-empty"; const dropAttr=spare?"":`data-drop="cell"`; const actingToggle=e?`<button type="button" class="so-acting-toggle ${acting?"is-active":""}" data-action="toggle-acting" data-group-key="${this.esc(g.group_key)}" data-shift="${this.esc(shift)}" data-row-key="${this.esc(identity.row_key)}" title="${__("Mark this Employee as Acting in this role")}">${acting?__("Acting"):__("Mark Acting")}</button>`:""; return `<div class="so-slot ${stateClass} ${acting?"is-acting":""}" ${dropAttr} data-group-key="${this.esc(g.group_key)}" data-shift="${this.esc(shift)}" data-row-key="${this.esc(identity.row_key)}">${e?this.employee_card(e,"assigned",{group_key:g.group_key,shift,row_key:identity.row_key}):spare?'<span class="so-vacant so-vacant--spare">Spare</span>':'<span class="so-vacant">Vacant</span>'}${actingToggle}</div>`; }
 
   bind_planner_events($w) {
@@ -1295,6 +1300,9 @@ class SiteOrganogramDesigner {
     $w.find('[data-action="toggle-spare"]').on("click",e=>{e.stopPropagation();this.toggle_spare_swing(e.currentTarget.dataset.groupKey,e.currentTarget.dataset.rowKey);});
     $w.find('[data-action="toggle-acting"]').on("click",e=>{e.stopPropagation();this.toggle_acting(e.currentTarget.dataset.groupKey,e.currentTarget.dataset.shift,e.currentTarget.dataset.rowKey);});
     $w.find('[data-action="set-designation"]').on("click",e=>{e.stopPropagation();this.prompt_row_designation(e.currentTarget.dataset.groupKey,e.currentTarget.dataset.rowKey);});
+    $w.find('[data-action="toggle-mapping-resourcing"]').on("click",e=>{e.stopPropagation();this.toggle_mapping_resourcing(e.currentTarget.dataset.groupKey,e.currentTarget.dataset.rowKey);});
+    $w.find('[data-action="toggle-emp-resourcing"]').on("click",e=>{e.stopPropagation();this.toggle_employee_resourcing(e.currentTarget.dataset.employee);});
+    $w.find('[data-action="toggle-asset-resourcing"]').on("click",e=>{e.stopPropagation();this.toggle_asset_resourcing(e.currentTarget.dataset.asset);});
   }
 
   prompt_row_designation(groupKey,rowKey) {
@@ -1333,7 +1341,7 @@ class SiteOrganogramDesigner {
     if(this.state.shift_mappings.some(r=>r.group_key===groupKey&&r.row_key===rowKey))return;
     const asset=type==="Asset"?this.asset_by_id(value):null;
     const order=this.mapping_rows_for_group(g).length+1;
-    for(const shift of this.shifts_for_group(g))this.state.shift_mappings.push({group_key:g.group_key,group:g.group,shift,employee:"",asset:type==="Asset"?value:"",designation:"",row_key:rowKey,row_order:order,row_label:type==="Asset"?[value,asset?.item_name||asset?.asset_category].filter(Boolean).join(" — "):value,row_type:type,spare_swing:0,missing_asset:0,missing_employee:0});
+    for(const shift of this.shifts_for_group(g))this.state.shift_mappings.push({group_key:g.group_key,group:g.group,shift,employee:"",asset:type==="Asset"?value:"",designation:"",row_key:rowKey,row_order:order,row_label:type==="Asset"?[value,asset?.item_name||asset?.asset_category].filter(Boolean).join(" — "):value,row_type:type,spare_swing:0,missing_asset:0,missing_employee:0,resourcing:"Company"});
     this.mark_dirty();this.render_planner();
   }
 
@@ -1385,6 +1393,28 @@ class SiteOrganogramDesigner {
       if(turningOn){r.employee="";r.missing_employee=0;}
     }
     if(hadEmployees)frappe.show_alert({message:__("Employees unassigned — row marked Spare/Swing"),indicator:"orange"});
+    this.mark_dirty();this.render_planner();
+  }
+
+  toggle_mapping_resourcing(groupKey,rowKey) {
+    const rows=this.state.shift_mappings.filter(r=>r.group_key===groupKey&&r.row_key===rowKey);
+    if(!rows.length)return;
+    const next=rows[0].resourcing==="Supplier"?"Company":"Supplier";
+    for(const r of rows)r.resourcing=next;
+    this.mark_dirty();this.render_planner();
+  }
+
+  toggle_employee_resourcing(employeeId) {
+    const row=this.state.employees.find(e=>e.employee===employeeId);
+    if(!row)return;
+    row.resourcing=row.resourcing==="Supplier"?"Company":"Supplier";
+    this.mark_dirty();this.render_planner();
+  }
+
+  toggle_asset_resourcing(assetId) {
+    const row=this.state.assets.find(a=>a.asset===assetId);
+    if(!row)return;
+    row.resourcing=row.resourcing==="Supplier"?"Company":"Supplier";
     this.mark_dirty();this.render_planner();
   }
 

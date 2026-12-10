@@ -59,3 +59,4 @@ ir.patches.retire_company_contribution_doctype
 ir.patches.fix_managerial_instructions_submit_permission
 ir.patches.enable_leave_balances_in_salary_slip
 ir.patches.seed_ir_signing_field_settings
+ir.patches.backfill_site_plan_resourcing_defaults
